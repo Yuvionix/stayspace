@@ -1,0 +1,113 @@
+import { FormEvent, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { listInvoices, generateInvoices, markOverdueInvoices, recordRentPayment, listLeases, api, User } from "../../api/client";
+
+const STATUS_COLOR: Record<string, string> = {
+  upcoming: "text-ink/50",
+  due: "text-ochre",
+  partially_paid: "text-ochre",
+  paid: "text-forest-dark",
+  overdue: "text-urgent",
+  waived: "text-ink/40",
+};
+
+export default function Rent() {
+  const queryClient = useQueryClient();
+  const { data: invoices } = useQuery({ queryKey: ["all-invoices"], queryFn: listInvoices });
+  const { data: leases } = useQuery({ queryKey: ["all-leases"], queryFn: listLeases });
+  const { data: users } = useQuery({ queryKey: ["users"], queryFn: async () => (await api.get<User[]>("/users")).data });
+
+  const leaseById = new Map((leases ?? []).map((l) => [l.id, l]));
+  const userById = new Map((users ?? []).map((u) => [u.id, u]));
+
+  const [period, setPeriod] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [genMsg, setGenMsg] = useState<string | null>(null);
+
+  async function onGenerate(e: FormEvent) {
+    e.preventDefault();
+    if (!period) return;
+    setGenerating(true);
+    try {
+      const created = await generateInvoices(period);
+      setGenMsg(created.length > 0 ? `Generated ${created.length} invoice(s) for ${period}.` : `All active leases already had an invoice for ${period}.`);
+      queryClient.invalidateQueries({ queryKey: ["all-invoices"] });
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function onMarkOverdue() {
+    await markOverdueInvoices();
+    queryClient.invalidateQueries({ queryKey: ["all-invoices"] });
+  }
+
+  async function onRecordPayment(invoiceId: number) {
+    const amountStr = window.prompt("Amount received:");
+    if (!amountStr) return;
+    await recordRentPayment({ invoice_id: invoiceId, amount: Number(amountStr), method: "cash" });
+    queryClient.invalidateQueries({ queryKey: ["all-invoices"] });
+  }
+
+  return (
+    <div>
+      <h1 className="font-serif text-3xl mb-1">Rent</h1>
+      <p className="text-ink/60 mb-8">Generate monthly invoices and record payments as they come in.</p>
+
+      <div className="flex items-end gap-4 mb-10">
+        <form onSubmit={onGenerate} className="flex items-end gap-2">
+          <label className="text-sm">
+            Period (YYYY-MM)
+            <input
+              className="mt-1 border border-ink/20 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-forest"
+              placeholder="2026-11"
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={generating} className="bg-forest text-paper py-2 px-4 hover:bg-forest-dark transition-colors disabled:opacity-50">
+            {generating ? "Generating..." : "Generate invoices"}
+          </button>
+        </form>
+        <button onClick={onMarkOverdue} className="text-sm border border-ink/20 px-4 py-2 hover:bg-sand transition-colors">
+          Mark overdue invoices
+        </button>
+        {genMsg && <p className="text-sm text-ink/60">{genMsg}</p>}
+      </div>
+
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-ink/50 hairline">
+            <th className="py-2 font-normal">Tenant</th>
+            <th className="py-2 font-normal">Period</th>
+            <th className="py-2 font-normal">Amount</th>
+            <th className="py-2 font-normal">Status</th>
+            <th className="py-2 font-normal"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {(invoices ?? []).map((inv) => {
+            const lease = leaseById.get(inv.lease_id);
+            const tenant = lease ? userById.get(lease.tenant_id) : null;
+            return (
+              <tr key={inv.id} className="hairline">
+                <td className="py-2">{tenant?.name ?? `Lease #${inv.lease_id}`}</td>
+                <td className="py-2">{inv.period}</td>
+                <td className="py-2 number">₹{inv.amount_due.toLocaleString("en-IN")} due</td>
+                <td className={`py-2 capitalize ${STATUS_COLOR[inv.status]}`}>{inv.status.replace("_", " ")}</td>
+                <td className="py-2">
+                  {inv.status !== "paid" && inv.status !== "waived" && (
+                    <button onClick={() => onRecordPayment(inv.id)} className="text-xs border border-ink/20 px-3 py-1 hover:bg-sand transition-colors">
+                      Record payment
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {invoices && invoices.length === 0 && <p className="text-ink/50 text-sm py-8">No invoices generated yet.</p>}
+    </div>
+  );
+}

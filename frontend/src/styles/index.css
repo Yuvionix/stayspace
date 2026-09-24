@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-paper text-ink font-sans antialiased;
+}
+
+.number {
+  @apply font-serif;
+}
+
+.hairline {
+  @apply border-t border-ink/10;
+}
