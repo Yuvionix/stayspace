@@ -66,6 +66,42 @@ export interface User {
   can_view_financials: boolean;
 }
 
+export interface TenantProfile {
+  id: number;
+  user_id: number;
+  full_name: string;
+  phone: string | null;
+  date_of_birth: string | null;
+  age: number | null;
+  origin_city: string | null;
+  permanent_address: string | null;
+  current_address: string | null;
+  purpose_of_stay: string | null;
+  occupation: string | null;
+  is_student: boolean;
+  college_name: string | null;
+  course: string | null;
+  year_of_study: string | null;
+  is_employed: boolean;
+  employer_name: string | null;
+  designation: string | null;
+  office_address: string | null;
+  guardian_name: string | null;
+  guardian_phone: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function getMyTenantProfile() {
+  const { data } = await api.get<TenantProfile | null>("/tenant-profile/me");
+  return data;
+}
+
+export async function saveMyTenantProfile(payload: Omit<TenantProfile, "id" | "user_id" | "created_at" | "updated_at">) {
+  const { data } = await api.put<TenantProfile>("/tenant-profile/me", payload);
+  return data;
+}
+
 export async function register(payload: { name: string; email: string; password: string; phone?: string }) {
   await api.post("/auth/register", payload);
   return login(payload.email, payload.password);
@@ -79,6 +115,31 @@ export async function login(email: string, password: string) {
   return data.user as User;
 }
 
+export async function changePassword(current_password: string, new_password: string) {
+  const { data } = await api.post<{ message: string }>("/auth/change-password", { current_password, new_password });
+  return data;
+}
+
+export interface AppNotification {
+  id: number;
+  notification_type: string;
+  channel: string;
+  title: string;
+  message: string;
+  link: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export async function listNotifications() {
+  const { data } = await api.get<AppNotification[]>("/notifications");
+  return data;
+}
+
+export async function markNotificationRead(id: number) {
+  await api.patch(`/notifications/${id}/read`);
+}
+
 export function logout() {
   localStorage.removeItem("access_token");
   localStorage.removeItem("refresh_token");
@@ -90,7 +151,7 @@ export function currentUser(): User | null {
   return raw ? JSON.parse(raw) : null;
 }
 
-export async function createTenantAccount(payload: { name: string; email: string; password: string; phone?: string }) {
+export async function createTenantAccount(payload: { name: string; email: string; password: string; phone?: string; unit_number?: string }) {
   const { data } = await api.post<User>("/auth/staff/create-guest", { ...payload, role: "member" });
   return data;
 }
@@ -281,7 +342,7 @@ export interface Lease {
   monthly_rent: number;
   deposit_amount: number;
   notice_period_days: number;
-  status: "draft" | "active" | "notice_given" | "terminated";
+  status: "draft" | "active" | "notice_given" | "terminated" | "settlement_pending";
   move_out_requested_at: string | null;
 }
 
@@ -312,8 +373,10 @@ export async function requestMoveOut(id: number) {
 
 export interface RentInvoice {
   id: number;
-  lease_id: number;
+  lease_id: number | null;
   period: string;
+  tenant_name: string | null;
+  unit_number: string | null;
   amount: number;
   late_fee: number;
   due_date: string;
@@ -322,8 +385,8 @@ export interface RentInvoice {
   amount_due: number;
 }
 
-export async function generateInvoices(period: string, dueDay = 5) {
-  const { data } = await api.post<RentInvoice[]>("/rent/invoices/generate", { period, due_day: dueDay });
+export async function generateInvoices(payload: { period: string; tenant_name?: string; unit_id?: number; amount?: number; due_day?: number }) {
+  const { data } = await api.post<RentInvoice[]>("/rent/invoices/generate", payload);
   return data;
 }
 
@@ -339,6 +402,13 @@ export async function listInvoices() {
 
 export async function recordRentPayment(payload: { invoice_id: number; amount: number; method?: string; reference?: string }) {
   const { data } = await api.post("/rent/payments", payload);
+  return data;
+}
+
+export async function uploadPaymentProof(paymentId: number, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/rent/payments/${paymentId}/proof`, form, { headers: { "Content-Type": "multipart/form-data" } });
   return data;
 }
 
@@ -377,6 +447,11 @@ export async function recordDeposit(leaseId: number) {
   return data;
 }
 
+export async function listDeposits() {
+  const { data } = await api.get<DepositRecord[]>("/deposits");
+  return data;
+}
+
 export async function getDeposit(leaseId: number) {
   const { data } = await api.get<DepositRecord>(`/deposits/leases/${leaseId}`);
   return data;
@@ -405,6 +480,8 @@ export interface MaintenanceRequest {
   status: "open" | "assigned" | "in_progress" | "waiting_for_parts" | "resolved" | "closed";
   assigned_vendor: string | null;
   cost: number | null;
+  unit_number: string | null;
+  property_name: string | null;
 }
 
 export async function createMaintenanceRequest(payload: { lease_id: number; title: string; description: string }) {
@@ -424,7 +501,7 @@ export async function advanceMaintenanceStatus(id: number) {
 
 // ---------- Documents ----------
 
-export type DocumentType = "aadhar" | "passport" | "student_id" | "driving_license" | "other";
+export type DocumentType = "aadhar" | "pan_card" | "passport" | "student_id" | "driving_license" | "other";
 export type DocumentStatus = "pending" | "verified" | "rejected";
 
 export interface AppDocument {
@@ -508,6 +585,9 @@ export interface Complaint {
   urgency: "low" | "medium" | "high";
   status: string;
   created_at: string;
+  lease_id: number | null;
+  unit_number: string | null;
+  property_name: string | null;
 }
 
 export async function updateComplaintStatus(id: number, status: string) {

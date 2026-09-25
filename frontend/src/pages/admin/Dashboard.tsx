@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
-  listAllUnits, listLeases, listInvoices, listMaintenanceRequests, listAllDocuments, listInvitations,
+  listAllUnits, listLeases, listInvoices, listMaintenanceRequests, listAllDocuments, listInvitations, listNotifications, api, User,
 } from "../../api/client";
 
 export default function Dashboard() {
@@ -11,6 +11,8 @@ export default function Dashboard() {
   const { data: maintenance } = useQuery({ queryKey: ["all-maintenance"], queryFn: listMaintenanceRequests });
   const { data: pendingDocs } = useQuery({ queryKey: ["pending-docs"], queryFn: () => listAllDocuments("pending") });
   const { data: invitations } = useQuery({ queryKey: ["invitations"], queryFn: listInvitations });
+  const { data: users } = useQuery({ queryKey: ["users"], queryFn: async () => (await api.get<User[]>("/users")).data });
+  const { data: notifications } = useQuery({ queryKey: ["notifications"], queryFn: listNotifications });
 
   const totalUnits = units?.length ?? 0;
   const occupied = (units ?? []).filter((u) => u.status === "occupied").length;
@@ -23,6 +25,8 @@ export default function Dashboard() {
   const collected = (invoices ?? []).reduce((sum, i) => sum + i.amount_paid, 0);
   const overdueInvoices = (invoices ?? []).filter((i) => i.status === "overdue");
   const overdueAmount = overdueInvoices.reduce((sum, i) => sum + i.amount_due, 0);
+  const unitById = new Map((units ?? []).map((unit) => [unit.id, unit]));
+  const userById = new Map((users ?? []).map((user) => [user.id, user]));
 
   const urgentMaintenance = (maintenance ?? []).filter((m) => m.priority === "emergency" || m.priority === "urgent");
   const openMaintenance = (maintenance ?? []).filter((m) => !["resolved", "closed"].includes(m.status));
@@ -30,7 +34,12 @@ export default function Dashboard() {
   const pendingInvitations = (invitations ?? []).filter((i) => i.status === "pending").length;
 
   const attentionItems = [
-    ...overdueInvoices.map((i) => ({ text: `Rent overdue: ₹${i.amount_due.toLocaleString("en-IN")} (${i.period})`, tone: "urgent" as const })),
+    ...overdueInvoices.map((i) => {
+      const lease = leases?.find((item) => item.id === i.lease_id);
+      const unit = lease ? unitById.get(lease.unit_id) : null;
+      const tenant = lease ? userById.get(lease.tenant_id) : null;
+      return { text: `Rent overdue: ${tenant?.name ?? i.tenant_name ?? "Renter"} · ${unit?.unit_number ?? i.unit_number ?? "Unassigned"} · ₹${i.amount_due.toLocaleString("en-IN")} (${i.period})`, tone: "urgent" as const };
+    }),
     ...urgentMaintenance.map((m) => ({ text: `${m.priority === "emergency" ? "Emergency" : "Urgent"} maintenance: ${m.title}`, tone: "urgent" as const })),
     ...(pendingDocs ?? []).map((d) => ({ text: `Document pending review: ${d.original_filename}`, tone: "ochre" as const })),
     ...(available > 0 ? [{ text: `${available} unit(s) sitting vacant`, tone: "ochre" as const }] : []),
@@ -86,10 +95,21 @@ export default function Dashboard() {
               <tr className="hairline"><td className="py-2 text-ink/60">Pending invitations</td><td className="py-2 text-right number">{pendingInvitations}</td></tr>
             </tbody>
           </table>
+          {available > 0 && <p className="text-xs text-ink/60 mt-4">Vacant: {(units ?? []).filter((unit) => unit.status === "available").map((unit) => unit.unit_number).join(", ")}</p>}
           <div className="flex gap-3 mt-4 text-xs">
             <Link to="/admin/invitations" className="border border-ink/20 px-3 py-1.5 hover:bg-sand transition-colors">Send invitation</Link>
             <Link to="/admin/rent" className="border border-ink/20 px-3 py-1.5 hover:bg-sand transition-colors">Generate rent</Link>
             <Link to="/admin/maintenance" className="border border-ink/20 px-3 py-1.5 hover:bg-sand transition-colors">View maintenance</Link>
+          </div>
+          <h2 className="font-serif text-xl mt-10 mb-3">Recent notifications</h2>
+          <div className="flex flex-col">
+            {(notifications ?? []).slice(0, 5).map((notification) => (
+              <div key={notification.id} className="hairline py-2 text-sm">
+                <span className={notification.is_read ? "text-ink/50" : "text-ink"}>{notification.title}</span>
+                <p className="text-xs text-ink/50">{notification.message}</p>
+              </div>
+            ))}
+            {notifications && notifications.length === 0 && <p className="text-sm text-ink/50">No notifications yet.</p>}
           </div>
         </div>
       </div>

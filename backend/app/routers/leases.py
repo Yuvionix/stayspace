@@ -9,6 +9,7 @@ from app.models.unit import Unit, UnitStatus, Bed, BedStatus
 from app.models.lease import Lease, LeaseStatus
 from app.models.user import User, Role
 from app.schemas.lease import LeaseCreate, LeaseOut, LeaseStatusUpdate
+from app.core.audit import record_audit
 
 router = APIRouter(prefix="/leases", tags=["leases"])
 
@@ -88,7 +89,7 @@ def update_lease_status(
     lease_id: int,
     payload: LeaseStatusUpdate,
     db: Session = Depends(get_db),
-    _owner: User = Depends(require_role(Role.admin, Role.staff)),
+    current_user: User = Depends(require_role(Role.admin, Role.staff)),
 ):
     lease = db.query(Lease).filter(Lease.id == lease_id).first()
     if not lease:
@@ -99,6 +100,7 @@ def update_lease_status(
         if conflict:
             raise HTTPException(status_code=409, detail=f"Can't activate — lease #{conflict.id} already covers this unit/bed for overlapping dates.")
 
+    previous_status = lease.status.value
     lease.status = payload.status
 
     unit = db.query(Unit).filter(Unit.id == lease.unit_id).first()
@@ -123,6 +125,7 @@ def update_lease_status(
         any_free = any(b.status == BedStatus.available for b in beds)
         unit.status = UnitStatus.available if any_free else UnitStatus.occupied
 
+    record_audit(db, current_user, "lease.status_changed", "Lease", lease.id, {"status": previous_status}, {"status": payload.status.value})
     db.commit()
     db.refresh(lease)
     return lease

@@ -1,6 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+import os
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_role, get_current_user
@@ -8,10 +12,17 @@ from app.db.database import get_db
 from app.models.lease import Lease, LeaseStatus
 from app.models.rent import RentInvoice, InvoiceStatus, Payment
 from app.models.user import User, Role
+from app.models.unit import Unit
 from app.schemas.rent import GenerateInvoicesRequest, RentInvoiceOut, PaymentCreate, PaymentOut
 from app.services.ai import risk_model
+from app.core.audit import notify, record_audit
+from app.models.notification import NotificationType
 
 router = APIRouter(prefix="/rent", tags=["rent"])
+PAYMENT_PROOF_DIR = Path(__file__).resolve().parent.parent.parent / "uploads" / "payment-proofs"
+PAYMENT_PROOF_DIR.mkdir(parents=True, exist_ok=True)
+ALLOWED_PROOF_TYPES = {"image/jpeg", "image/png", "application/pdf"}
+MAX_PROOF_SIZE = 8 * 1024 * 1024
 
 
 @router.post("/invoices/generate", response_model=list[RentInvoiceOut])
@@ -22,10 +33,20 @@ def generate_invoices(
 ):
     """One invoice per ACTIVE lease for the given period. Idempotent —
     re-running for the same period skips leases that already have one."""
-    year, month = (int(x) for x in payload.period.split("-"))
-    due = date(year, month, min(payload.due_day, 28))
+    try:
+        if len(payload.period) == 10:
+            due = datetime.strptime(payload.period, "%d-%m-%Y").date()
+        else:
+            year, month = (int(x) for x in payload.period.split("-"))
+            due = date(year, month, min(payload.due_day, 28))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="period must use DD-MM-YYYY") from exc
 
     active_leases = db.query(Lease).filter(Lease.status.in_([LeaseStatus.active, LeaseStatus.notice_given])).all()
+    if payload.unit_id:
+        active_leases = [lease for lease in active_leases if lease.unit_id == payload.unit_id]
+    if payload.tenant_name:
+        active_leases = [lease for lease in active_leases if lease.tenant and lease.tenant.name.lower() == payload.tenant_name.lower()]
     existing_periods = {
         (inv.lease_id, inv.period)
         for inv in db.query(RentInvoice).filter(RentInvoice.period == payload.period).all()
@@ -35,9 +56,23 @@ def generate_invoices(
     for lease in active_leases:
         if (lease.id, payload.period) in existing_periods:
             continue
-        invoice = RentInvoice(lease_id=lease.id, period=payload.period, amount=lease.monthly_rent, due_date=due)
+        invoice = RentInvoice(
+            lease_id=lease.id,
+            period=payload.period,
+            amount=lease.monthly_rent,
+            tenant_name=lease.tenant.name if lease.tenant else payload.tenant_name,
+            unit_number=lease.unit.unit_number if lease.unit else None,
+            due_date=due,
+        )
         db.add(invoice)
         created.append(invoice)
+
+    if payload.tenant_name and payload.amount is not None:
+        if not active_leases:
+            raise HTTPException(status_code=400, detail="Select a flat/room with an active lease for a manual invoice")
+        for invoice in created:
+            invoice.amount = payload.amount
+            invoice.tenant_name = payload.tenant_name
 
     db.commit()
     for inv in created:
@@ -83,8 +118,8 @@ def record_payment(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
-    lease = db.query(Lease).filter(Lease.id == invoice.lease_id).first()
-    if current_user.role not in {Role.admin, Role.staff} and lease.tenant_id != current_user.id:
+    lease = db.query(Lease).filter(Lease.id == invoice.lease_id).first() if invoice.lease_id else None
+    if current_user.role not in {Role.admin, Role.staff} and (not lease or lease.tenant_id != current_user.id):
         raise HTTPException(status_code=403, detail="Not your invoice")
 
     payment = Payment(
@@ -104,6 +139,39 @@ def record_payment(
     elif total_paid > 0:
         invoice.status = InvoiceStatus.partially_paid
 
+    if lease and lease.tenant:
+        notify(db, lease.tenant, NotificationType.payment_received, "Payment recorded", f"Payment of ₹{payload.amount:,.2f} was recorded for invoice #{invoice.id}.", f"/member/rent")
+    record_audit(db, current_user, "payment.recorded", "Payment", payment.id, new_value={"invoice_id": invoice.id, "amount": payload.amount, "method": payload.method.value})
+    db.commit()
+    db.refresh(payment)
+    return payment
+
+
+@router.post("/payments/{payment_id}/proof", response_model=PaymentOut)
+async def upload_payment_proof(
+    payment_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    payment = db.query(Payment).filter(Payment.id == payment_id).first()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    invoice = db.query(RentInvoice).filter(RentInvoice.id == payment.invoice_id).first()
+    lease = db.query(Lease).filter(Lease.id == invoice.lease_id).first() if invoice.lease_id else None
+    if current_user.role not in {Role.admin, Role.staff} and (not lease or lease.tenant_id != current_user.id):
+        raise HTTPException(status_code=403, detail="Not your payment")
+    if file.content_type not in ALLOWED_PROOF_TYPES:
+        raise HTTPException(status_code=400, detail="Proof must be a PDF, JPEG, or PNG")
+    contents = await file.read()
+    if len(contents) > MAX_PROOF_SIZE:
+        raise HTTPException(status_code=400, detail="Proof file is too large (maximum 8MB)")
+    extension = os.path.splitext(file.filename or "")[1].lower()
+    stored_path = PAYMENT_PROOF_DIR / f"{payment.id}_{uuid.uuid4().hex}{extension}"
+    stored_path.write_bytes(contents)
+    payment.proof_path = str(stored_path)
+    payment.proof_filename = file.filename or "payment-proof"
+    payment.proof_content_type = file.content_type
     db.commit()
     db.refresh(payment)
     return payment
@@ -114,8 +182,8 @@ def get_receipt(invoice_id: int, db: Session = Depends(get_db), current_user: Us
     invoice = db.query(RentInvoice).filter(RentInvoice.id == invoice_id).first()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    lease = db.query(Lease).filter(Lease.id == invoice.lease_id).first()
-    if current_user.role not in {Role.admin, Role.staff} and lease.tenant_id != current_user.id:
+    lease = db.query(Lease).filter(Lease.id == invoice.lease_id).first() if invoice.lease_id else None
+    if current_user.role not in {Role.admin, Role.staff} and (not lease or lease.tenant_id != current_user.id):
         raise HTTPException(status_code=403, detail="Not your invoice")
 
     return {

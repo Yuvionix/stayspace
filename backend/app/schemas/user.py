@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, field_validator
 
 from app.models.user import Role
 
@@ -34,6 +34,18 @@ class UserOut(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        if len(value) < 8 or not any(char.isupper() for char in value) or not any(char.isdigit() for char in value):
+            raise ValueError("New password must be at least 8 characters and include an uppercase letter and a number")
+        return value
 
 
 class TokenResponse(BaseModel):

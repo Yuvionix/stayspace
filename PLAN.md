@@ -1,4 +1,9 @@
-# SocietyOS — AI-Assisted Community Management Platform
+# SocietyOS — Historical Plan
+
+> This document describes the original SocietyOS/community-management
+> project. Yadav Stays is now governed by [ARCHITECTURE.md](ARCHITECTURE.md)
+> and [PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md). Do not use the old
+> SocietyOS phase list as the current implementation checklist.
 
 ## Synopsis
 

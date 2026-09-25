@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listInvoices, recordRentPayment, getReceipt } from "../../api/client";
+import { listInvoices, recordRentPayment, uploadPaymentProof, getReceipt } from "../../api/client";
 
 const STATUS_COLOR: Record<string, string> = {
   upcoming: "text-ink/50",
@@ -16,11 +16,19 @@ export default function Rent() {
   const { data: invoices } = useQuery({ queryKey: ["my-invoices"], queryFn: listInvoices });
   const [payingId, setPayingId] = useState<number | null>(null);
   const [receipt, setReceipt] = useState<any>(null);
+  const [proofFiles, setProofFiles] = useState<Record<number, File | null>>({});
+  const [message, setMessage] = useState<string | null>(null);
 
   async function onPay(invoiceId: number, amountDue: number) {
     setPayingId(invoiceId);
     try {
-      await recordRentPayment({ invoice_id: invoiceId, amount: amountDue, method: "upi", reference: `SELF-${Date.now()}` });
+      const payment = await recordRentPayment({ invoice_id: invoiceId, amount: amountDue, method: "upi", reference: `SELF-${Date.now()}` });
+      const proof = proofFiles[invoiceId];
+      if (proof) {
+        await uploadPaymentProof(payment.id, proof);
+        setProofFiles((current) => ({ ...current, [invoiceId]: null }));
+      }
+      setMessage(proof ? "Payment recorded and proof uploaded." : "Payment recorded. Upload proof whenever available.");
       queryClient.invalidateQueries({ queryKey: ["my-invoices"] });
     } finally {
       setPayingId(null);
@@ -53,6 +61,7 @@ export default function Rent() {
               <td className="py-2 number">₹{inv.amount.toLocaleString("en-IN")}</td>
               <td className={`py-2 capitalize ${STATUS_COLOR[inv.status]}`}>{inv.status.replace("_", " ")}</td>
               <td className="py-2 flex gap-2">
+                {inv.status !== "paid" && inv.status !== "waived" && <label className="text-xs border border-ink/20 px-3 py-1 cursor-pointer">Proof<input type="file" accept="image/jpeg,image/png,application/pdf" className="hidden" onChange={(e) => setProofFiles((current) => ({ ...current, [inv.id]: e.target.files?.[0] ?? null }))} /></label>}
                 {inv.status !== "paid" && inv.status !== "waived" && (
                   <button
                     onClick={() => onPay(inv.id, inv.amount_due)}
@@ -71,6 +80,7 @@ export default function Rent() {
         </tbody>
       </table>
       {invoices && invoices.length === 0 && <p className="text-ink/50 text-sm py-8">No invoices yet.</p>}
+      {message && <p className="text-sm text-forest-dark mt-4">{message}</p>}
 
       {receipt && (
         <div className="mt-8 border border-ink/10 p-5 max-w-sm">

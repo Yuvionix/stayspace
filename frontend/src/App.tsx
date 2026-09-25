@@ -23,7 +23,9 @@ import RaiseComplaint from "./pages/member/RaiseComplaint";
 import Assistant from "./pages/member/Assistant";
 import Documents from "./pages/shared/Documents";
 import PaymentDetails from "./pages/shared/PaymentDetails";
+import TenantProfile from "./pages/member/Profile";
 import { currentUser } from "./api/client";
+import AccountSecurity from "./pages/shared/AccountSecurity";
 
 function RequireAuth({ children }: { children: JSX.Element }) {
   const user = currentUser();
@@ -65,12 +67,14 @@ export default function App() {
 
         {/* Tenant */}
         <Route path="/member" element={<MemberDashboard />} />
+        <Route path="/member/profile" element={<TenantProfile />} />
         <Route path="/member/rent" element={<MemberRent />} />
         <Route path="/member/maintenance" element={<MemberMaintenance />} />
         <Route path="/member/complaints" element={<RaiseComplaint />} />
         <Route path="/member/documents" element={<Documents />} />
         <Route path="/member/payment-details" element={<PaymentDetails />} />
         <Route path="/member/assistant" element={<Assistant />} />
+        <Route path="/account/security" element={<AccountSecurity />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

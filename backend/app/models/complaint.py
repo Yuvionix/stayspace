@@ -32,6 +32,7 @@ class Complaint(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     member_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    lease_id = Column(Integer, ForeignKey("leases.id"), nullable=True)
     text = Column(Text, nullable=False)
     category = Column(Enum(ComplaintCategory), default=ComplaintCategory.other)
     urgency = Column(Enum(ComplaintUrgency), default=ComplaintUrgency.low)
@@ -39,3 +40,22 @@ class Complaint(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     member = relationship("User", back_populates="complaints")
+    lease = relationship("Lease")
+
+    @property
+    def unit_number(self):
+        return self.lease.unit.unit_number if self.lease and self.lease.unit else None
+
+    @property
+    def property_name(self):
+        if self.lease and self.lease.unit and self.lease.unit.floor and self.lease.unit.floor.building:
+            return self.lease.unit.floor.building.property.name
+        return None
+
+    @property
+    def renter_name(self):
+        return self.member.name if self.member else None
+
+    @property
+    def renter_email(self):
+        return self.member.email if self.member else None

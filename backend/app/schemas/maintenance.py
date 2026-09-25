@@ -25,6 +25,10 @@ class MaintenanceOut(BaseModel):
     cost: Optional[float] = None
     created_at: datetime
     resolved_at: Optional[datetime] = None
+    unit_number: Optional[str] = None
+    property_name: Optional[str] = None
+    renter_name: Optional[str] = None
+    renter_email: Optional[str] = None
 
     class Config:
         from_attributes = True

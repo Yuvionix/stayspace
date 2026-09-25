@@ -38,7 +38,7 @@ export default function Maintenance() {
               <div>
                 <p className="text-sm">{r.title}</p>
                 <p className="text-xs text-ink/50 mt-0.5">{r.description}</p>
-                <p className="text-xs text-ink/40 mt-1 capitalize">{r.category} · {r.priority} · {r.status.replace("_", " ")}</p>
+                <p className="text-xs text-ink/40 mt-1 capitalize">{r.property_name ? `${r.property_name} · ` : ""}{r.unit_number ? `Unit ${r.unit_number} · ` : ""}{r.category} · {r.priority} · {r.status.replace("_", " ")}</p>
               </div>
             </div>
             {NEXT_LABEL[r.status] && (

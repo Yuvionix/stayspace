@@ -16,6 +16,12 @@ class TenantProfile(Base):
     photo_path = Column(String(500), nullable=True)
     permanent_address = Column(Text, nullable=True)
     current_address = Column(Text, nullable=True)
+    origin_city = Column(String(120), nullable=True)
+    purpose_of_stay = Column(String(80), nullable=True)
+    occupation = Column(String(120), nullable=True)
+    age = Column(Integer, nullable=True)
+    guardian_name = Column(String(120), nullable=True)
+    guardian_phone = Column(String(30), nullable=True)
 
     # Student specifics
     is_student = Column(Boolean, default=False)

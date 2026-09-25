@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listLeases, listMaintenanceRequests, createMaintenanceRequest } from "../../api/client";
+import { getMyTenantProfile, listLeases, listMaintenanceRequests, createMaintenanceRequest } from "../../api/client";
+import { Link } from "react-router-dom";
 
 const PRIORITY_COLOR: Record<string, string> = {
   normal: "text-forest-dark",
@@ -13,6 +14,7 @@ export default function Maintenance() {
   const queryClient = useQueryClient();
   const { data: leases } = useQuery({ queryKey: ["my-leases"], queryFn: listLeases });
   const { data: requests } = useQuery({ queryKey: ["my-maintenance"], queryFn: listMaintenanceRequests });
+  const { data: profile } = useQuery({ queryKey: ["my-profile"], queryFn: getMyTenantProfile });
 
   const activeLease = (leases ?? []).find((l) => l.status === "active" || l.status === "notice_given");
 
@@ -41,7 +43,7 @@ export default function Maintenance() {
       <h1 className="font-serif text-3xl mb-1">Maintenance</h1>
       <p className="text-ink/60 mb-8">Report an issue — it's automatically categorized and prioritized.</p>
 
-      {activeLease ? (
+      {activeLease && profile ? (
         <form onSubmit={onSubmit} className="flex flex-col gap-3 mb-10">
           <input
             className="border border-ink/20 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-forest"
@@ -70,7 +72,7 @@ export default function Maintenance() {
           )}
         </form>
       ) : (
-        <p className="text-ink/50 text-sm mb-10">No active lease on file yet.</p>
+        <p className="text-ink/50 text-sm mb-10">{!profile ? <><Link className="text-forest-dark underline" to="/member/profile">Complete your renter profile</Link> before raising an issue.</> : "No active lease on file yet."}</p>
       )}
 
       <h2 className="font-serif text-xl mb-3">Your requests</h2>
@@ -79,7 +81,7 @@ export default function Maintenance() {
           <div key={r.id} className="hairline py-3">
             <p className="text-sm">{r.title}</p>
             <p className="text-xs text-ink/50 mt-0.5 capitalize">
-              {r.category} · <span className={PRIORITY_COLOR[r.priority]}>{r.priority}</span> · {r.status.replace("_", " ")}
+              {r.property_name ? `${r.property_name} · ` : ""}{r.unit_number ? `Unit ${r.unit_number} · ` : ""}{r.category} · <span className={PRIORITY_COLOR[r.priority]}>{r.priority}</span> · {r.status.replace("_", " ")}
             </p>
           </div>
         ))}

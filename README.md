@@ -53,13 +53,15 @@ The system connects the full rental lifecycle:
 2. Configure rent, deposits, unit status, and shared-room availability.
 3. Invite a tenant to a specific unit or bed and complete onboarding.
 4. Verify tenant documents and activate a lease with overlap protection.
-5. Generate monthly rent invoices and record manual payments with receipts.
+5. Generate rent invoices, record payments, and upload PDF/image payment proof.
 6. Track maintenance requests separately from tenant complaints.
 7. Follow a request from triage through assignment, repair, and resolution.
 8. Receive a move-out request, calculate deductions, and finalize the deposit
    settlement with an immutable record.
 9. Use dashboards and AI-assisted suggestions to prioritize work and support
    operational decisions.
+10. Review in-app notifications and audit history for important account,
+   lease, payment, complaint, maintenance, and document actions.
 
 ## Why the main features exist
 
@@ -71,6 +73,8 @@ The system connects the full rental lifecycle:
   same unit or bed for overlapping dates.
 - **Invoices and receipts** provide an auditable rent history instead of
   relying on chat messages or informal payment notes.
+- **Payment proof uploads** let renters attach a UPI screenshot, bank receipt,
+  or PDF proof to a recorded rent payment.
 - **Deposit settlement** makes deductions explainable and preserves the final
   calculation for future reference.
 - **Maintenance versus complaints** separates physical repair work from
@@ -82,6 +86,9 @@ The system connects the full rental lifecycle:
   financial decisions.
 - **Organization isolation** prevents one business or organization from
   accidentally viewing another organization’s property data.
+- **Renter onboarding** collects identity, origin, purpose of stay, work or
+  study details, addresses, and emergency contact information before private
+  renter workflows are used.
 
 ## Typical usage
 
@@ -107,7 +114,7 @@ remain protected by the API.
 
 ## What's implemented, tested end-to-end
 
-**52 passing pytest tests**, plus a live curl walkthrough of the exact
+**56 passing pytest tests**, plus a live curl walkthrough of the exact
 scenario in the architecture doc: browse units with no account → owner
 invites a tenant to a specific unit → tenant accepts and creates their
 account → owner creates and activates the lease (recording the deposit) →
@@ -130,8 +137,9 @@ the deposit settlement with correct refund math.
   shared room can't be double-leased for overlapping dates, and a unit's
   public availability correctly reflects bed-level occupancy in shared rooms
 - **Rent** — monthly invoice generation (idempotent), manual payment
-  recording (cash/UPI/bank transfer/etc.), receipts, an overdue-marking
-  endpoint standing in for a scheduled job
+  recording (cash/UPI/bank transfer/etc.), receipts, PDF/image payment proof,
+  `DD-MM-YYYY` invoice dates, and an overdue-marking endpoint standing in for
+  a scheduled job
 - **Deposits & settlement** — record deposit, compute refund with required
   reasons for any deduction, finalize (immutable afterward)
 - **Maintenance** — AI-classified by category and priority (emergency
@@ -142,9 +150,20 @@ the deposit settlement with correct refund math.
   file access
 - **Refund payout details** — tenant-side bank/UPI info for deposit
   refunds, masked to admin/staff view
+- **Tenant onboarding** — profile form with personal details, purpose of stay,
+  work/study information, address, guardian contact, and lease-linked unit
+  context
+- **Account security** — authenticated password changes with current-password
+  verification and strength validation
+- **Operations visibility** — in-app notifications, audit-log API, vacant-unit
+  display, overdue renter/unit display, and maintenance/complaint location
+  context
+- **Property setup** — owners can create properties, buildings, floors, and
+  units; a manually entered property is refreshed into the unit selector
 - **Production safeguards** — startup schema creation is disabled in favor of
   migrations, runtime configuration is validated, and health/readiness
-  endpoints are available for deployment checks.
+  endpoints are available for deployment checks. Password changes, in-app
+  notifications, and owner-visible audit logs are also implemented.
 
 ## AI, where it changes an outcome
 
@@ -163,11 +182,11 @@ plainly rather than implied to be validated on real history.
 
 ## What's deferred (see `ARCHITECTURE.md` §17 for the full roadmap)
 
-Phases 6–9 from the architecture doc are not built in this pass: utility
+The following roadmap items remain: utility
 billing, expense tracking, notices/broadcast announcements, a real
 notification provider (SMS/WhatsApp/email — only in-app data exists),
-CSV/PDF reports, the audit log, manager financial-visibility permission
-enforcement in the UI, and login rate limiting. Also not built: online
+CSV/PDF reports, manager financial-visibility permission enforcement in the UI,
+and login rate limiting. Also not built: online
 payment gateway integration, move-in/move-out inspection checklists with
 photos, and inventory-item tracking (the `InventoryItem` model exists but
 has no UI yet). Organization isolation is implemented for the current property
@@ -188,6 +207,7 @@ python3.12 -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env
+alembic upgrade head
 python -m scripts.seed          # creates DB, seeds properties/units/leases, trains AI models
 uvicorn app.main:app --reload   # http://localhost:8000, docs at /docs
 ```
@@ -230,8 +250,8 @@ frontend/src/pages/
   admin/      Dashboard, Properties, Units, Invitations, Leases, Rent,
               Deposits, Maintenance, Complaints, DocumentVerification,
               AddUser, Registry
-  member/     Dashboard, Rent, Maintenance, RaiseComplaint, Assistant
-  shared/     Documents, PaymentDetails
+  member/     Dashboard, Profile, Rent, Maintenance, RaiseComplaint, Assistant
+  shared/     Documents, PaymentDetails, AccountSecurity
 
 ARCHITECTURE.md   Full design doc: roles, ER model, API, workflows,
                    security, roadmap — read this before extending
@@ -246,3 +266,7 @@ cd backend
 source venv/bin/activate
 pytest -q
 ```
+
+The current verified result is **56 passed**. A clean database can be created
+with `alembic upgrade head`; use migrations for deployed environments instead
+of relying on local development schema creation.

@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listInvoices, generateInvoices, markOverdueInvoices, recordRentPayment, listLeases, api, User } from "../../api/client";
+import { listInvoices, generateInvoices, markOverdueInvoices, recordRentPayment, listLeases, listAllUnits, api, User } from "../../api/client";
 
 const STATUS_COLOR: Record<string, string> = {
   upcoming: "text-ink/50",
@@ -15,12 +15,16 @@ export default function Rent() {
   const queryClient = useQueryClient();
   const { data: invoices } = useQuery({ queryKey: ["all-invoices"], queryFn: listInvoices });
   const { data: leases } = useQuery({ queryKey: ["all-leases"], queryFn: listLeases });
+  const { data: units } = useQuery({ queryKey: ["all-units"], queryFn: listAllUnits });
   const { data: users } = useQuery({ queryKey: ["users"], queryFn: async () => (await api.get<User[]>("/users")).data });
 
   const leaseById = new Map((leases ?? []).map((l) => [l.id, l]));
   const userById = new Map((users ?? []).map((u) => [u.id, u]));
 
   const [period, setPeriod] = useState("");
+  const [tenantName, setTenantName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [unitId, setUnitId] = useState("");
   const [generating, setGenerating] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
 
@@ -29,7 +33,12 @@ export default function Rent() {
     if (!period) return;
     setGenerating(true);
     try {
-      const created = await generateInvoices(period);
+      const created = await generateInvoices({
+        period,
+        tenant_name: tenantName || undefined,
+        amount: amount ? Number(amount) : undefined,
+        unit_id: unitId ? Number(unitId) : undefined,
+      });
       setGenMsg(created.length > 0 ? `Generated ${created.length} invoice(s) for ${period}.` : `All active leases already had an invoice for ${period}.`);
       queryClient.invalidateQueries({ queryKey: ["all-invoices"] });
     } finally {
@@ -54,16 +63,31 @@ export default function Rent() {
       <h1 className="font-serif text-3xl mb-1">Rent</h1>
       <p className="text-ink/60 mb-8">Generate monthly invoices and record payments as they come in.</p>
 
-      <div className="flex items-end gap-4 mb-10">
+      <div className="flex flex-wrap items-end gap-4 mb-10">
         <form onSubmit={onGenerate} className="flex items-end gap-2">
           <label className="text-sm">
-            Period (YYYY-MM)
+            Invoice date (DD-MM-YYYY)
             <input
               className="mt-1 border border-ink/20 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-forest"
-              placeholder="2026-11"
+              placeholder="05-11-2026"
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
             />
+          </label>
+          <label className="text-sm">
+            Renter name (optional for all active leases)
+            <input className="mt-1 border border-ink/20 bg-white px-3 py-2" placeholder="Aarav Iyer" value={tenantName} onChange={(e) => setTenantName(e.target.value)} />
+          </label>
+          <label className="text-sm">
+            Amount for manual invoice
+            <input className="mt-1 border border-ink/20 bg-white px-3 py-2 w-36" type="number" min="0" placeholder="22000" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </label>
+          <label className="text-sm">
+            Flat / room
+            <select className="mt-1 border border-ink/20 bg-white px-3 py-2" value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+              <option value="">Any / manual</option>
+              {(units ?? []).map((unit) => <option key={unit.id} value={unit.id}>{unit.unit_number}</option>)}
+            </select>
           </label>
           <button type="submit" disabled={generating} className="bg-forest text-paper py-2 px-4 hover:bg-forest-dark transition-colors disabled:opacity-50">
             {generating ? "Generating..." : "Generate invoices"}
@@ -87,7 +111,7 @@ export default function Rent() {
         </thead>
         <tbody>
           {(invoices ?? []).map((inv) => {
-            const lease = leaseById.get(inv.lease_id);
+            const lease = inv.lease_id ? leaseById.get(inv.lease_id) : undefined;
             const tenant = lease ? userById.get(lease.tenant_id) : null;
             return (
               <tr key={inv.id} className="hairline">

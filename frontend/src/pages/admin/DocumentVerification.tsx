@@ -7,6 +7,7 @@ import {
 
 const DOC_LABEL: Record<DocumentType, string> = {
   aadhar: "Aadhar card",
+  pan_card: "PAN card",
   passport: "Passport",
   student_id: "Student ID",
   driving_license: "Driving license",

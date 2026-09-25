@@ -21,8 +21,9 @@ Critical issues discovered during the audit:
 
 ## C. Database changes
 
-- No production migration was auto-created in this pass because the current codebase already includes Alembic migration scaffolding and the critical issue was startup-time schema creation, not the migration chain itself.
-- The project should continue with explicit Alembic migration discipline for every new schema change. Do not use `create_all()` in production.
+- Generated [backend/alembic/versions/b8cbeb6c0b0e_initial_production_schema.py](backend/alembic/versions/b8cbeb6c0b0e_initial_production_schema.py) as the initial production schema migration.
+- Verified `alembic upgrade head` against a clean temporary SQLite database, creating 45 tables including tenant profiles, rent invoices, notifications, and audit logs.
+- The project must continue with explicit Alembic migration discipline for every schema change. Do not use `create_all()` in production.
 
 ## D. API changes
 
@@ -38,6 +39,11 @@ Critical issues discovered during the audit:
 - Default payment provider was changed from a fake placeholder to `manual`.
 - Production validation now rejects insecure defaults and missing secrets.
 - Startup uses fail-fast validation instead of silent insecure execution.
+- Authenticated password changes now require the current password and a strong new password.
+- Tenant profile completion is enforced server-side before complaint creation and document upload.
+- In-app notifications and owner-visible audit-log APIs are now available.
+- Renters can upload PDF/image payment proof for recorded rent payments.
+- Owners can bootstrap their first property even when a development account has no organization assigned.
 
 ## G. Payment implementation
 
@@ -52,7 +58,15 @@ Verified command:
 cd backend && source venv/bin/activate && pytest -q
 ```
 
-Result: 51 passed in 73.43s.
+Result: 56 passed in the final verification run.
+
+Frontend verification:
+
+```bash
+cd frontend && npm run build
+```
+
+Result: production TypeScript/Vite build succeeded.
 
 ## I. Known limitations
 
@@ -60,8 +74,8 @@ The current project is improved, but it is not yet a full production SaaS implem
 
 - real online payment provider integration and verification
 - full organization-scoped service authorization across every business resource
-- full utilities, expenses, billing automation, audits, and report generation
-- complete notification provider integrations beyond in-app data
+- full utilities, expenses, billing automation, and report generation
+- external notification provider integrations beyond in-app data
 - real object storage and signed-URL file handling
 - CI/CD and deployment pipeline configuration
 - full end-to-end scenario coverage for all advanced workflows in the architecture doc

@@ -10,6 +10,8 @@ from app.models.maintenance import MaintenanceRequest, MaintenanceStatus
 from app.models.user import User, Role
 from app.schemas.maintenance import MaintenanceCreate, MaintenanceOut, MaintenanceUpdate
 from app.services.ai import maintenance_classifier
+from app.core.audit import notify, record_audit
+from app.models.notification import NotificationType
 
 router = APIRouter(prefix="/maintenance", tags=["maintenance"])
 
@@ -40,6 +42,9 @@ def create_request(payload: MaintenanceCreate, db: Session = Depends(get_db), cu
         priority=result["priority"],
     )
     db.add(request)
+    db.flush()
+    notify(db, current_user, NotificationType.maintenance_created, "Maintenance request submitted", "Your maintenance request is now in the operations queue.", "/member/maintenance")
+    record_audit(db, current_user, "maintenance.created", "MaintenanceRequest", request.id, new_value={"title": request.title, "priority": result["priority"]})
     db.commit()
     db.refresh(request)
     return request

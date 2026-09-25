@@ -40,7 +40,7 @@ export default function AdminComplaints() {
             <div>
               <p className="text-sm">{c.text}</p>
               <p className="text-xs text-ink/50 mt-1">
-                #{c.id} · {c.category} · {c.status}
+                #{c.id} · {c.property_name ? `${c.property_name} · ` : ""}{c.unit_number ? `Unit ${c.unit_number} · ` : ""}{c.category} · {c.status}
               </p>
             </div>
             <div className="flex items-center gap-4 shrink-0">

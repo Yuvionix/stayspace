@@ -64,6 +64,24 @@ class MaintenanceRequest(Base):
     vendor = relationship("Vendor")
     comments = relationship("MaintenanceComment", back_populates="request", cascade="all, delete-orphan")
 
+    @property
+    def unit_number(self):
+        return self.lease.unit.unit_number if self.lease and self.lease.unit else None
+
+    @property
+    def property_name(self):
+        if self.lease and self.lease.unit and self.lease.unit.floor and self.lease.unit.floor.building:
+            return self.lease.unit.floor.building.property.name
+        return None
+
+    @property
+    def renter_name(self):
+        return self.tenant.name if self.tenant else None
+
+    @property
+    def renter_email(self):
+        return self.tenant.email if self.tenant else None
+
 
 class MaintenanceComment(Base):
     __tablename__ = "maintenance_comments"

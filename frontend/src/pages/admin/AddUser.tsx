@@ -1,8 +1,10 @@
 import { FormEvent, useState } from "react";
-import { createTenantAccount } from "../../api/client";
+import { createTenantAccount, listAllUnits } from "../../api/client";
+import { useQuery } from "@tanstack/react-query";
 
 export default function AddUser() {
-  const [form, setForm] = useState({ name: "", email: "", password: "", phone: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", phone: "", unit_number: "" });
+  const { data: units } = useQuery({ queryKey: ["all-units"], queryFn: listAllUnits });
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -13,9 +15,9 @@ export default function AddUser() {
     setError(null);
     setResult(null);
     try {
-      const user = await createTenantAccount({ ...form, phone: form.phone || undefined });
+      const user = await createTenantAccount({ ...form, phone: form.phone || undefined, unit_number: form.unit_number || undefined });
       setResult(`Account created for ${user.name} (${user.email}). Share the password with them directly, then send them a unit invitation.`);
-      setForm({ name: "", email: "", password: "", phone: "" });
+      setForm({ name: "", email: "", password: "", phone: "", unit_number: "" });
     } catch {
       setError("Couldn't create the account — check the email isn't already registered.");
     } finally {
@@ -56,6 +58,16 @@ export default function AddUser() {
           placeholder="Phone (optional)"
           value={form.phone}
           onChange={(e) => setForm({ ...form, phone: e.target.value })}
+        />
+        <select className="border border-ink/20 bg-white px-3 py-2" value={units?.some((unit) => unit.unit_number === form.unit_number) ? form.unit_number : ""} onChange={(e) => setForm({ ...form, unit_number: e.target.value })}>
+          <option value="">Assign flat / room later</option>
+          {(units ?? []).map((unit) => <option key={unit.id} value={unit.unit_number}>{unit.unit_number} ({unit.status})</option>)}
+        </select>
+        <input
+          className="border border-ink/20 bg-white px-3 py-2"
+          placeholder="Or type flat / room no."
+          value={units?.some((unit) => unit.unit_number === form.unit_number) ? "" : form.unit_number}
+          onChange={(e) => setForm({ ...form, unit_number: e.target.value })}
         />
 
         {error && <p className="text-urgent text-sm">{error}</p>}

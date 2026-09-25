@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { listLeases, computeSettlement, finalizeSettlement, api, User, Settlement } from "../../api/client";
+import { listLeases, listDeposits, recordDeposit, computeSettlement, finalizeSettlement, api, User, Settlement } from "../../api/client";
 
 function SettlementPanel({ leaseId }: { leaseId: number }) {
   const [outstandingRent, setOutstandingRent] = useState("0");
@@ -69,33 +69,44 @@ function SettlementPanel({ leaseId }: { leaseId: number }) {
 
 export default function Deposits() {
   const { data: leases } = useQuery({ queryKey: ["all-leases"], queryFn: listLeases });
+  const { data: deposits, refetch: refetchDeposits } = useQuery({ queryKey: ["all-deposits"], queryFn: listDeposits });
   const { data: users } = useQuery({ queryKey: ["users"], queryFn: async () => (await api.get<User[]>("/users")).data });
   const [openFor, setOpenFor] = useState<number | null>(null);
 
   const userById = new Map((users ?? []).map((u) => [u.id, u]));
-  const noticeGiven = (leases ?? []).filter((l) => l.status === "notice_given" || l.status === "terminated");
+  const depositByLease = new Map((deposits ?? []).map((deposit) => [deposit.lease_id, deposit]));
+  const eligibleLeases = (leases ?? []).filter((lease) => ["active", "notice_given", "terminated", "settlement_pending"].includes(lease.status));
+
+  async function onRecord(leaseId: number) {
+    await recordDeposit(leaseId);
+    await refetchDeposits();
+  }
 
   return (
     <div>
       <h1 className="font-serif text-3xl mb-1">Deposits &amp; Settlement</h1>
-      <p className="text-ink/60 mb-8">Leases that have given notice or ended — compute and finalize deposit refunds.</p>
+      <p className="text-ink/60 mb-8">Record deposits when a lease starts, then compute and finalize refunds when a renter leaves.</p>
 
       <div className="flex flex-col">
-        {noticeGiven.map((lease) => (
+        {eligibleLeases.map((lease) => {
+          const deposit = depositByLease.get(lease.id);
+          return (
           <div key={lease.id} className="hairline py-4">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm">{userById.get(lease.tenant_id)?.name ?? `Tenant #${lease.tenant_id}`}</p>
-                <p className="text-xs text-ink/50">Deposit: ₹{lease.deposit_amount.toLocaleString("en-IN")}</p>
+                <p className="text-xs text-ink/50">Deposit: ₹{lease.deposit_amount.toLocaleString("en-IN")} · {deposit ? deposit.refund_status : "not recorded"}</p>
               </div>
-              <button onClick={() => setOpenFor(openFor === lease.id ? null : lease.id)} className="text-xs border border-ink/20 px-3 py-1.5 hover:bg-sand transition-colors">
-                {openFor === lease.id ? "Hide" : "Settle deposit"}
-              </button>
+              <div className="flex gap-2">
+                {!deposit && <button onClick={() => onRecord(lease.id)} className="text-xs bg-forest text-paper px-3 py-1.5">Record deposit</button>}
+                {deposit && (lease.status === "notice_given" || lease.status === "terminated" || lease.status === "settlement_pending") && <button onClick={() => setOpenFor(openFor === lease.id ? null : lease.id)} className="text-xs border border-ink/20 px-3 py-1.5 hover:bg-sand transition-colors">{openFor === lease.id ? "Hide" : "Settle deposit"}</button>}
+              </div>
             </div>
             {openFor === lease.id && <SettlementPanel leaseId={lease.id} />}
           </div>
-        ))}
-        {noticeGiven.length === 0 && <p className="text-ink/50 text-sm py-8">No leases pending settlement.</p>}
+          );
+        })}
+        {eligibleLeases.length === 0 && <p className="text-ink/50 text-sm py-8">No active leases found.</p>}
       </div>
     </div>
   );

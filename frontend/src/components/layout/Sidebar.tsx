@@ -14,16 +14,19 @@ const ADMIN_LINKS = [
   { to: "/admin/documents", label: "Document Verification" },
   { to: "/admin/add-user", label: "Add User" },
   { to: "/admin/registry", label: "Registry" },
+  { to: "/account/security", label: "Account security" },
 ];
 
 const MEMBER_LINKS = [
   { to: "/member", label: "My Rental" },
+  { to: "/member/profile", label: "My Profile" },
   { to: "/member/rent", label: "My Rent" },
   { to: "/member/maintenance", label: "Maintenance" },
   { to: "/member/complaints", label: "Raise a Complaint" },
   { to: "/member/documents", label: "Document Verification" },
   { to: "/member/payment-details", label: "Refund Payout Details" },
   { to: "/member/assistant", label: "Ask Yadav Stays" },
+  { to: "/account/security", label: "Account security" },
 ];
 
 export default function Sidebar() {

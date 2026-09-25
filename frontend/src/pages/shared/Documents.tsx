@@ -1,9 +1,11 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppDocument, DocumentType, listMyDocuments, uploadDocument } from "../../api/client";
+import { AppDocument, DocumentType, getMyTenantProfile, listMyDocuments, uploadDocument } from "../../api/client";
+import { Link } from "react-router-dom";
 
 const DOC_LABEL: Record<DocumentType, string> = {
   aadhar: "Aadhar card",
+  pan_card: "PAN card",
   passport: "Passport",
   student_id: "Student ID",
   driving_license: "Driving license",
@@ -22,6 +24,7 @@ export default function Documents() {
     queryKey: ["my-documents"],
     queryFn: listMyDocuments,
   });
+  const { data: profile } = useQuery({ queryKey: ["my-profile"], queryFn: getMyTenantProfile });
 
   const [docType, setDocType] = useState<DocumentType>("aadhar");
   const [file, setFile] = useState<File | null>(null);
@@ -52,6 +55,7 @@ export default function Documents() {
         student ID, or driving license (JPEG, PNG, or PDF).
       </p>
 
+      {!profile && <p className="text-sm text-ink/60 mb-4"><Link className="text-forest-dark underline" to="/member/profile">Complete your renter profile</Link> before uploading identity documents.</p>}
       <form onSubmit={onUpload} className="flex flex-col gap-3 mb-10">
         <select
           className="border border-ink/20 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-forest"
@@ -71,7 +75,7 @@ export default function Documents() {
         {error && <p className="text-urgent text-sm">{error}</p>}
         <button
           type="submit"
-          disabled={!file || uploading}
+          disabled={!file || uploading || !profile}
           className="bg-forest text-paper py-2 hover:bg-forest-dark transition-colors disabled:opacity-50 self-start px-6"
         >
           {uploading ? "Uploading..." : "Upload document"}

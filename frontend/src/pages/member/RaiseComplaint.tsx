@@ -1,18 +1,23 @@
 import { FormEvent, useState } from "react";
-import { api, Complaint } from "../../api/client";
+import { api, Complaint, getMyTenantProfile, listLeases } from "../../api/client";
 import UrgencyDot from "../../components/ui/UrgencyDot";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 
 export default function RaiseComplaint() {
   const [text, setText] = useState("");
   const [result, setResult] = useState<Complaint | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const { data: profile } = useQuery({ queryKey: ["my-profile"], queryFn: getMyTenantProfile });
+  const { data: leases } = useQuery({ queryKey: ["my-leases"], queryFn: listLeases });
+  const activeLease = (leases ?? []).find((lease) => ["active", "notice_given"].includes(lease.status));
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!text.trim()) return;
     setSubmitting(true);
     try {
-      const { data } = await api.post<Complaint>("/complaints", { text });
+      const { data } = await api.post<Complaint>("/complaints", { text, lease_id: activeLease?.id });
       setResult(data);
       setText("");
     } finally {
@@ -27,6 +32,7 @@ export default function RaiseComplaint() {
         Describe the issue in your own words — it's automatically categorized and routed.
       </p>
 
+      {(!profile || !activeLease) && <p className="text-sm text-ink/60 mb-4">{!profile ? <><Link className="text-forest-dark underline" to="/member/profile">Complete your renter profile</Link> first.</> : "You need an active flat or room lease before raising a complaint."}</p>}
       <form onSubmit={onSubmit} className="flex flex-col gap-3">
         <textarea
           className="border border-ink/20 bg-white px-3 py-2 min-h-32 focus:outline-none focus:ring-2 focus:ring-forest"
@@ -36,7 +42,7 @@ export default function RaiseComplaint() {
         />
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || !profile || !activeLease}
           className="bg-forest text-paper py-2 hover:bg-forest-dark transition-colors disabled:opacity-50 self-start px-6"
         >
           {submitting ? "Submitting..." : "Submit complaint"}

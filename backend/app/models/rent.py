@@ -42,9 +42,11 @@ class RentInvoice(Base):
     __tablename__ = "rent_invoices"
 
     id = Column(Integer, primary_key=True, index=True)
-    lease_id = Column(Integer, ForeignKey("leases.id"), nullable=False)
+    lease_id = Column(Integer, ForeignKey("leases.id"), nullable=True)
     invoice_number = Column(String(50), unique=True, index=True, nullable=True)
-    period = Column(String(20), nullable=False)  # "2026-11"
+    period = Column(String(20), nullable=False)  # "DD-MM-YYYY"; legacy "YYYY-MM" accepted
+    tenant_name = Column(String(150), nullable=True)  # snapshot for manually generated invoices
+    unit_number = Column(String(50), nullable=True)
     amount = Column(Float, nullable=False)  # base rent
     base_rent = Column(Float, nullable=False, default=0)
     utility_charges = Column(Float, default=0)
@@ -88,6 +90,9 @@ class Payment(Base):
     gateway_payment_id = Column(String(120), nullable=True)
     idempotency_key = Column(String(120), unique=True, nullable=True)
     notes = Column(Text, nullable=True)
+    proof_path = Column(String(500), nullable=True)
+    proof_filename = Column(String(255), nullable=True)
+    proof_content_type = Column(String(100), nullable=True)
     recorded_by = Column(Integer, ForeignKey("users.id"), nullable=True)  # staff who recorded manual payment
     paid_at = Column(DateTime, default=datetime.utcnow)
 

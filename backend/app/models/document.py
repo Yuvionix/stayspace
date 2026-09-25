@@ -9,6 +9,7 @@ from app.db.database import Base
 
 class DocumentType(str, enum.Enum):
     aadhar = "aadhar"
+    pan_card = "pan_card"
     passport = "passport"
     student_id = "student_id"
     driving_license = "driving_license"

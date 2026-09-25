@@ -46,7 +46,14 @@ def member_token(client):
         "name": "Member One", "email": "member@test.dev", "password": "memberpass",
     })
     resp = client.post("/auth/login", json={"email": "member@test.dev", "password": "memberpass"})
-    return resp.json()["access_token"]
+    token = resp.json()["access_token"]
+    client.put("/tenant-profile/me", json={
+        "full_name": "Member One",
+        "age": 25,
+        "origin_city": "Bengaluru",
+        "purpose_of_stay": "Work",
+    }, headers={"Authorization": f"Bearer {token}"})
+    return token
 
 
 @pytest.fixture

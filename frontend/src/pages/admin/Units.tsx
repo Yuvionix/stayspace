@@ -1,7 +1,7 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  listProperties, listBuildings, listFloors, listAllUnits, createUnit, getPricingSuggestion,
+  listProperties, createProperty, listBuildings, listFloors, listAllUnits, createUnit, getPricingSuggestion,
   UnitType, Property,
 } from "../../api/client";
 
@@ -62,12 +62,15 @@ export default function Units() {
   });
 
   const [form, setForm] = useState({ unit_number: "", unit_type: "room" as UnitType, monthly_rent: "", deposit_amount: "" });
+  const [manualPropertyName, setManualPropertyName] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
     if (!floorId || !form.unit_number || !form.monthly_rent) return;
     setCreating(true);
+    setFormError(null);
     try {
       await createUnit({
         floor_id: floorId, unit_number: form.unit_number, unit_type: form.unit_type,
@@ -75,8 +78,25 @@ export default function Units() {
       });
       setForm({ unit_number: "", unit_type: "room", monthly_rent: "", deposit_amount: "" });
       queryClient.invalidateQueries({ queryKey: ["all-units"] });
+    } catch (err: any) {
+      setFormError(err?.response?.data?.detail ?? "Could not add unit.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function onCreateManualProperty() {
+    if (!manualPropertyName.trim()) return;
+    setFormError(null);
+    try {
+      const property = await createProperty({ name: manualPropertyName.trim(), property_type: "apartment" });
+      setManualPropertyName("");
+      await queryClient.invalidateQueries({ queryKey: ["properties"] });
+      setPropertyId(property.id);
+      setBuildingId(null);
+      setFloorId(null);
+    } catch (err: any) {
+      setFormError(err?.response?.data?.detail ?? "Could not add property.");
     }
   }
 
@@ -89,6 +109,13 @@ export default function Units() {
         <div>
           <h2 className="font-serif text-xl mb-3">Add a unit</h2>
           <form onSubmit={onCreate} className="flex flex-col gap-3 max-w-sm">
+            <div className="border border-ink/10 bg-sand/30 p-3">
+              <p className="text-xs text-ink/60 mb-2">Property not listed?</p>
+              <div className="flex gap-2">
+                <input className="flex-1 border border-ink/20 bg-white px-3 py-2" placeholder="Write property name" value={manualPropertyName} onChange={(e) => setManualPropertyName(e.target.value)} />
+                <button type="button" onClick={onCreateManualProperty} className="text-xs bg-forest text-paper px-3">Add property</button>
+              </div>
+            </div>
             <select
               className="border border-ink/20 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-forest"
               value={propertyId ?? ""}
@@ -154,6 +181,7 @@ export default function Units() {
             >
               {creating ? "Adding..." : "Add unit"}
             </button>
+            {formError && <p className="text-urgent text-sm">{formError}</p>}
           </form>
         </div>
 

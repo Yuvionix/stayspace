@@ -24,35 +24,34 @@ export default function Properties() {
   const [propertyName, setPropertyName] = useState("");
   const [buildingName, setBuildingName] = useState("");
   const [floorLabel, setFloorLabel] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
   async function onCreateProperty(e: FormEvent) {
     e.preventDefault();
     if (!propertyName) return;
-    await createProperty({ name: propertyName, property_type: "apartment" });
-    setPropertyName("");
-    queryClient.invalidateQueries({ queryKey: ["properties"] });
+    try { await createProperty({ name: propertyName, property_type: "apartment" }); setPropertyName(""); queryClient.invalidateQueries({ queryKey: ["properties"] }); setError("Property added successfully."); }
+    catch (err: any) { setError(err?.response?.data?.detail ?? "Only an owner/admin can create properties."); }
   }
 
   async function onCreateBuilding(e: FormEvent) {
     e.preventDefault();
     if (!buildingName || !selectedProperty) return;
-    await createBuilding(selectedProperty, buildingName);
-    setBuildingName("");
-    queryClient.invalidateQueries({ queryKey: ["buildings", selectedProperty] });
+    try { await createBuilding(selectedProperty, buildingName); setBuildingName(""); queryClient.invalidateQueries({ queryKey: ["buildings", selectedProperty] }); }
+    catch (err: any) { setError(err?.response?.data?.detail ?? "Could not add building."); }
   }
 
   async function onCreateFloor(e: FormEvent) {
     e.preventDefault();
     if (!floorLabel || !selectedBuilding) return;
-    await createFloor(selectedBuilding, floorLabel);
-    setFloorLabel("");
-    queryClient.invalidateQueries({ queryKey: ["floors", selectedBuilding] });
+    try { await createFloor(selectedBuilding, floorLabel); setFloorLabel(""); queryClient.invalidateQueries({ queryKey: ["floors", selectedBuilding] }); }
+    catch (err: any) { setError(err?.response?.data?.detail ?? "Could not add floor."); }
   }
 
   return (
     <div>
       <h1 className="font-serif text-3xl mb-1">Properties</h1>
       <p className="text-ink/60 mb-8">Property &gt; Building &gt; Floor — units are added under a floor.</p>
+      {error && <p className="text-urgent text-sm mb-4">{error}</p>}
 
       <div className="grid grid-cols-3 gap-8">
         <div>

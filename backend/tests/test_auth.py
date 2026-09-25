@@ -45,3 +45,20 @@ def test_refresh_token_issues_new_access_token(client):
     resp = client.post("/auth/refresh", json={"refresh_token": refresh_token})
     assert resp.status_code == 200
     assert "access_token" in resp.json()
+
+
+def test_member_can_change_password_securely(client, member_token):
+    wrong = client.post("/auth/change-password", json={
+        "current_password": "wrongpass", "new_password": "Newpass123",
+    }, headers={"Authorization": f"Bearer {member_token}"})
+    assert wrong.status_code == 400
+
+    changed = client.post("/auth/change-password", json={
+        "current_password": "memberpass", "new_password": "Newpass123",
+    }, headers={"Authorization": f"Bearer {member_token}"})
+    assert changed.status_code == 200
+
+    old_login = client.post("/auth/login", json={"email": "member@test.dev", "password": "memberpass"})
+    new_login = client.post("/auth/login", json={"email": "member@test.dev", "password": "Newpass123"})
+    assert old_login.status_code == 401
+    assert new_login.status_code == 200

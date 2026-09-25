@@ -13,6 +13,14 @@ from app.schemas.deposit import DepositRecordOut, SettlementCompute, SettlementO
 router = APIRouter(prefix="/deposits", tags=["deposits"])
 
 
+@router.get("", response_model=list[DepositRecordOut])
+def list_deposits(
+    db: Session = Depends(get_db),
+    _staff: User = Depends(require_role(Role.admin, Role.staff)),
+):
+    return db.query(DepositRecord).order_by(DepositRecord.id.desc()).all()
+
+
 @router.post("/leases/{lease_id}/record", response_model=DepositRecordOut)
 def record_deposit(
     lease_id: int,

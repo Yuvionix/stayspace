@@ -22,6 +22,12 @@ def test_property_hierarchy_creation(client, admin_token):
     assert floor["building_id"] == building["id"]
 
 
+def test_owner_can_create_first_property_without_existing_organization(client, admin_token):
+    response = client.post("/properties", json={"name": "First Property", "property_type": "apartment"}, headers={"Authorization": f"Bearer {admin_token}"})
+    assert response.status_code == 201
+    assert client.get("/properties", headers={"Authorization": f"Bearer {admin_token}"}).json()[0]["name"] == "First Property"
+
+
 def test_member_cannot_create_property(client, member_token):
     resp = client.post("/properties", json={"name": "X"}, headers={"Authorization": f"Bearer {member_token}"})
     assert resp.status_code == 403

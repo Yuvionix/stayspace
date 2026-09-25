@@ -6,7 +6,7 @@ from app.core.config import settings, validate_runtime_settings
 from app.db.database import engine
 from app.routers import (
     auth, users, complaints, community, assistant, documents, payment_details,
-    properties, units, leases, rent, deposits, maintenance, invitations, organizations,
+    properties, units, leases, rent, deposits, maintenance, invitations, organizations, tenant_profiles, notifications,
 )
 
 validate_runtime_settings()
@@ -36,6 +36,8 @@ app.include_router(deposits.router)
 app.include_router(maintenance.router)
 app.include_router(invitations.router)
 app.include_router(organizations.router)
+app.include_router(tenant_profiles.router)
+app.include_router(notifications.router)
 
 
 @app.get("/health")

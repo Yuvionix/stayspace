@@ -116,6 +116,35 @@ def test_rent_invoice_generation_is_idempotent(client, admin_token):
     assert len(second.json()) == 0
 
 
+def test_tenant_profile_and_day_level_manual_invoice(client, admin_token):
+    unit = _setup_unit(client, admin_token)
+    tenant, tenant_token = _make_tenant(client, "profile@test.dev")
+    profile = client.put("/tenant-profile/me", json={
+        "full_name": "Profile Tenant",
+        "age": 29,
+        "origin_city": "Pune",
+        "purpose_of_stay": "Work",
+        "occupation": "Engineer",
+        "permanent_address": "Pune",
+        "guardian_name": "Parent",
+        "guardian_phone": "9999999999",
+    }, headers={"Authorization": f"Bearer {tenant_token}"})
+    assert profile.status_code == 200
+    assert client.get("/tenant-profile/me", headers={"Authorization": f"Bearer {tenant_token}"}).json()["origin_city"] == "Pune"
+
+    lease = client.post("/leases", json={
+        "unit_id": unit["id"], "tenant_id": tenant["id"], "start_date": "2026-10-01", "monthly_rent": 10000,
+    }, headers={"Authorization": f"Bearer {admin_token}"}).json()
+    client.patch(f"/leases/{lease['id']}/status", json={"status": "active"}, headers={"Authorization": f"Bearer {admin_token}"})
+    invoice = client.post("/rent/invoices/generate", json={
+        "period": "05-11-2026", "tenant_name": "Profile Tenant", "unit_id": unit["id"], "amount": 11000,
+    }, headers={"Authorization": f"Bearer {admin_token}"})
+    assert invoice.status_code == 200
+    assert invoice.json()[0]["period"] == "05-11-2026"
+    assert invoice.json()[0]["tenant_name"] == "Profile Tenant"
+    assert invoice.json()[0]["amount"] == 11000
+
+
 def test_payment_updates_invoice_status(client, admin_token):
     unit = _setup_unit(client, admin_token)
     tenant, tenant_token = _make_tenant(client)
@@ -135,6 +164,20 @@ def test_payment_updates_invoice_status(client, admin_token):
                 headers={"Authorization": f"Bearer {tenant_token}"})
     final_invoice = client.get("/rent/invoices", headers={"Authorization": f"Bearer {tenant_token}"}).json()[0]
     assert final_invoice["status"] == "paid"
+
+
+def test_renter_can_upload_payment_proof(client, admin_token):
+    unit = _setup_unit(client, admin_token)
+    tenant, tenant_token = _make_tenant(client, "proof@test.dev")
+    lease = client.post("/leases", json={
+        "unit_id": unit["id"], "tenant_id": tenant["id"], "start_date": "2026-10-01", "monthly_rent": 10000,
+    }, headers={"Authorization": f"Bearer {admin_token}"}).json()
+    client.patch(f"/leases/{lease['id']}/status", json={"status": "active"}, headers={"Authorization": f"Bearer {admin_token}"})
+    invoice = client.post("/rent/invoices/generate", json={"period": "05-11-2026"}, headers={"Authorization": f"Bearer {admin_token}"}).json()[0]
+    payment = client.post("/rent/payments", json={"invoice_id": invoice["id"], "amount": 10000}, headers={"Authorization": f"Bearer {tenant_token}"}).json()
+    proof = client.post(f"/rent/payments/{payment['id']}/proof", files={"file": ("receipt.pdf", b"%PDF proof", "application/pdf")}, headers={"Authorization": f"Bearer {tenant_token}"})
+    assert proof.status_code == 200
+    assert proof.json()["proof_filename"] == "receipt.pdf"
 
 
 def test_tenant_cannot_pay_someone_elses_invoice(client, admin_token):

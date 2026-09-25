@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import require_role, get_current_user
 from app.db.database import get_db
 from app.models.property_hierarchy import Property, Building, Floor, PropertyStatus
+from app.models.organization import Organization
 from app.models.user import User, Role
 from app.schemas.property_hierarchy import (
     PropertyCreate, PropertyOut, BuildingCreate, BuildingOut, FloorCreate, FloorOut,
@@ -20,7 +21,14 @@ def create_property(
 ):
     if current_user.role not in {Role.admin, Role.owner, Role.super_admin}:
         raise HTTPException(status_code=403, detail="Only owners/admins can create properties")
-    if current_user.organization_id is None and current_user.role != Role.super_admin:
+    if current_user.organization_id is None and current_user.role in {Role.admin, Role.owner}:
+        organization = db.query(Organization).filter(Organization.slug == "yadav-stays").first()
+        if organization is None:
+            organization = Organization(name="Yadav Stays", slug="yadav-stays")
+            db.add(organization)
+            db.flush()
+        current_user.organization_id = organization.id
+    elif current_user.organization_id is None and current_user.role != Role.super_admin:
         raise HTTPException(status_code=403, detail="Your account must belong to an organization before creating properties")
     prop = Property(**payload.model_dump(), organization_id=current_user.organization_id)
     db.add(prop)

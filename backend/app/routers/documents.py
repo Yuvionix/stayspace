@@ -10,6 +10,9 @@ from app.core.deps import get_current_user, require_role
 from app.db.database import get_db
 from app.models.document import Document, DocumentType, VerificationStatus
 from app.models.user import User, Role
+from app.models.tenant_profile import TenantProfile
+from app.core.audit import notify, record_audit
+from app.models.notification import NotificationType
 from app.schemas.document import DocumentOut, DocumentStatusUpdate
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -28,6 +31,8 @@ async def upload_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if current_user.role in {Role.member, Role.tenant, Role.student} and not db.query(TenantProfile).filter(TenantProfile.user_id == current_user.id).first():
+        raise HTTPException(status_code=400, detail="Complete your renter profile before uploading documents")
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status_code=400, detail="Only JPEG, PNG, or PDF files are accepted")
 
@@ -48,6 +53,9 @@ async def upload_document(
         content_type=file.content_type,
     )
     db.add(document)
+    db.flush()
+    notify(db, current_user, NotificationType.document_uploaded, "Document uploaded", "Your document is waiting for verification.", "/member/documents")
+    record_audit(db, current_user, "document.uploaded", "Document", document.id, new_value={"doc_type": doc_type.value, "filename": document.original_filename})
     db.commit()
     db.refresh(document)
     return document

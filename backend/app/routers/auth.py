@@ -3,12 +3,13 @@ from jose import JWTError
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.deps import require_role
-from app.core.security import verify_password, create_token, decode_token
+from app.core.deps import require_role, get_current_user
+from app.core.security import verify_password, create_token, decode_token, hash_password
 from app.crud.user import create_user, get_user_by_email
 from app.db.database import get_db
-from app.models.user import Role
-from app.schemas.user import UserCreate, UserOut, LoginRequest, TokenResponse
+from app.models.user import User, Role
+from app.core.audit import record_audit
+from app.schemas.user import UserCreate, UserOut, LoginRequest, TokenResponse, PasswordChangeRequest
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -67,6 +68,20 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     access = create_token(user.email, user.role.value, "access")
     refresh = create_token(user.email, user.role.value, "refresh")
     return TokenResponse(access_token=access, refresh_token=refresh, user=user)
+
+
+@router.post("/change-password")
+def change_password(
+    payload: PasswordChangeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not verify_password(payload.current_password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    current_user.hashed_password = hash_password(payload.new_password)
+    record_audit(db, current_user, "account.password_changed", "User", current_user.id)
+    db.commit()
+    return {"message": "Password changed successfully"}
 
 
 class RefreshRequest(BaseModel):
