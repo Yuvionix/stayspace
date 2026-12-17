@@ -1,6 +1,10 @@
 import axios from "axios";
 
-export const api = axios.create({ baseURL: "/api" });
+// A relative path is useful in local development behind a proxy. In production
+// the UI is served separately from the API, so use the deployed API endpoint.
+const API_BASE_URL = import.meta.env.VITE_API_URL || "https://stayspace-lbtb.onrender.com";
+
+export const api = axios.create({ baseURL: API_BASE_URL });
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("access_token");
@@ -26,7 +30,7 @@ api.interceptors.response.use(
 
     if (!refreshing) {
       refreshing = axios
-        .post("/api/auth/refresh", { refresh_token: refreshToken })
+        .post(`${API_BASE_URL}/auth/refresh`, { refresh_token: refreshToken })
         .then((res) => {
           localStorage.setItem("access_token", res.data.access_token);
           localStorage.setItem("refresh_token", res.data.refresh_token);
