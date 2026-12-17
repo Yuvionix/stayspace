@@ -1,8 +1,7 @@
 import axios from "axios";
 
-// A relative path is useful in local development behind a proxy. In production
-// the UI is served separately from the API, so use the deployed API endpoint.
-const API_BASE_URL = import.meta.env.VITE_API_URL || "https://stayspace-lbtb.onrender.com";
+// The UI is served separately from the API in production.
+const API_BASE_URL = "https://stayspace-lbtb.onrender.com";
 
 export const api = axios.create({ baseURL: API_BASE_URL });
 
