@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listInvoices, generateInvoices, markOverdueInvoices, recordRentPayment, listLeases, listAllUnits, api, User } from "../../api/client";
+import { listInvoices, generateInvoices, markOverdueInvoices, recordRentPayment, listLeases, listAllUnits, listPendingPayments, verifyPayment, rejectPayment, paymentProofUrl, api, User } from "../../api/client";
 
 const STATUS_COLOR: Record<string, string> = {
   upcoming: "text-ink/50",
@@ -14,6 +14,9 @@ const STATUS_COLOR: Record<string, string> = {
 export default function Rent() {
   const queryClient = useQueryClient();
   const { data: invoices } = useQuery({ queryKey: ["all-invoices"], queryFn: listInvoices });
+  const { data: pendingPayments } = useQuery({ queryKey: ["pending-payments"], queryFn: listPendingPayments });
+  const [paymentMessage, setPaymentMessage] = useState("");
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
   const { data: leases } = useQuery({ queryKey: ["all-leases"], queryFn: listLeases });
   const { data: units } = useQuery({ queryKey: ["all-units"], queryFn: listAllUnits });
   const { data: users } = useQuery({ queryKey: ["users"], queryFn: async () => (await api.get<User[]>("/users")).data });
@@ -58,10 +61,55 @@ export default function Rent() {
     queryClient.invalidateQueries({ queryKey: ["all-invoices"] });
   }
 
+  async function onVerify(id: number) {
+    if (!window.confirm("Have you checked your bank or cash records and confirmed this payment was received?")) return;
+    setReviewingId(id); setPaymentMessage("");
+    try {
+      await verifyPayment(id);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["pending-payments"] }), queryClient.invalidateQueries({ queryKey: ["all-invoices"] })]);
+      setPaymentMessage("Payment verified.");
+    } catch { setPaymentMessage("Could not verify payment. Refresh and try again."); }
+    finally { setReviewingId(null); }
+  }
+
+  async function onProof(id: number) {
+    try {
+      const url = await paymentProofUrl(id);
+      const anchor = document.createElement("a");
+      anchor.href = url; anchor.download = "payment-proof"; anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch { setPaymentMessage("Could not open payment proof."); }
+  }
+
+  async function onReject(id: number) {
+    const reason = window.prompt("Why could this payment not be verified? This will be shown to the tenant.");
+    if (!reason?.trim()) return;
+    setReviewingId(id); setPaymentMessage("");
+    try {
+      await rejectPayment(id, reason.trim());
+      await queryClient.invalidateQueries({ queryKey: ["pending-payments"] });
+      setPaymentMessage("Payment report rejected. The tenant can submit it again.");
+    } catch { setPaymentMessage("Could not reject the payment. Refresh and try again."); }
+    finally { setReviewingId(null); }
+  }
+
   return (
     <div>
       <h1 className="font-serif text-3xl mb-1">Rent</h1>
       <p className="text-ink/60 mb-8">Generate monthly invoices and record payments as they come in.</p>
+
+      <section className="mb-8" aria-labelledby="pending-payments">
+        <h2 id="pending-payments" className="font-serif text-xl mb-2">Payments awaiting verification</h2>
+        {paymentMessage && <p role="status" className="text-sm mb-2">{paymentMessage}</p>}
+        {pendingPayments?.length === 0 && <p className="text-sm text-ink/60">No payments awaiting verification.</p>}
+        {(pendingPayments ?? []).map(payment => <div key={payment.id} className="border border-ink/10 p-3 mb-2 flex flex-wrap items-center gap-3 text-sm">
+          <span>Invoice #{payment.invoice_id} · ₹{payment.amount.toLocaleString("en-IN")} · {payment.method}</span>
+          {payment.reference && <span>Reference: {payment.reference}</span>}
+          {payment.proof_filename && <button className="underline" onClick={() => onProof(payment.id)}>Download proof</button>}
+          <button disabled={reviewingId !== null} className="bg-forest text-paper px-3 py-1 disabled:opacity-50" onClick={() => onVerify(payment.id)}>{reviewingId === payment.id ? "Verifying…" : "Mark verified"}</button>
+          <button disabled={reviewingId !== null} className="border border-ink/20 px-3 py-1 disabled:opacity-50" onClick={() => onReject(payment.id)}>Reject</button>
+        </div>)}
+      </section>
 
       <div className="flex flex-wrap items-end gap-4 mb-10">
         <form onSubmit={onGenerate} className="flex items-end gap-2">

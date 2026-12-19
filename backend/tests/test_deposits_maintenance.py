@@ -7,8 +7,8 @@ def _active_lease(client, admin_token, deposit_amount=20000):
     unit = client.post("/units", json={"floor_id": floor["id"], "unit_number": "U1", "monthly_rent": 10000, "deposit_amount": deposit_amount},
                         headers={"Authorization": f"Bearer {admin_token}"}).json()
 
-    client.post("/auth/register", json={"name": "Tenant", "email": "depotenant@test.dev", "password": "pass1234"})
-    login = client.post("/auth/login", json={"email": "depotenant@test.dev", "password": "pass1234"})
+    client.post("/auth/register", json={"name": "Tenant", "email": "depotenant@test.dev", "password": "Pass1234"})
+    login = client.post("/auth/login", json={"email": "depotenant@test.dev", "password": "Pass1234"})
     tenant_token = login.json()["access_token"]
     tenant = client.get("/users/me", headers={"Authorization": f"Bearer {tenant_token}"}).json()
 

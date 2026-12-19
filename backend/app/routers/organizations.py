@@ -33,9 +33,12 @@ def create_organization(
 @router.get("", response_model=list[OrganizationOut])
 def list_organizations(
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_role(Role.super_admin, Role.admin, Role.owner)),
+    current_user: User = Depends(require_role(Role.super_admin, Role.admin, Role.owner)),
 ):
-    return db.query(Organization).all()
+    query = db.query(Organization)
+    if current_user.role != Role.super_admin:
+        query = query.filter(Organization.id == current_user.organization_id)
+    return query.all()
 
 
 @router.get("/{organization_id}", response_model=OrganizationOut)
@@ -47,6 +50,6 @@ def get_organization(
     org = db.query(Organization).filter(Organization.id == organization_id).first()
     if not org:
         raise HTTPException(status_code=404, detail="Organization not found")
-    if current_user.organization_id != org.id and current_user.role not in {Role.super_admin, Role.admin, Role.owner}:
+    if current_user.organization_id != org.id and current_user.role != Role.super_admin:
         raise HTTPException(status_code=403, detail="You do not belong to this organization")
     return org

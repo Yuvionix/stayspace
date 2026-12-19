@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from jose import JWTError
+from jwt import InvalidTokenError
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -21,9 +21,16 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
     their own role in the request body, which is a privilege-escalation bug
     (anyone could POST role=admin). Staff/admin accounts are provisioned
     separately below, by an existing admin."""
+    if not payload.name.strip():
+        raise HTTPException(status_code=422, detail="Name is required")
+    if len(payload.password) < 8 or not any(c.isupper() for c in payload.password) or not any(c.isdigit() for c in payload.password):
+        raise HTTPException(status_code=422, detail="Password must be at least 8 characters and include an uppercase letter and a number")
+    if len(payload.password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=422, detail="Password must be at most 72 UTF-8 bytes")
     if get_user_by_email(db, payload.email):
         raise HTTPException(status_code=400, detail="Email already registered")
     payload.role = Role.member
+    payload.unit_number = None
     return create_user(db, payload)
 
 
@@ -31,21 +38,21 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
 def create_staff_or_admin(
     payload: UserCreate,
     db: Session = Depends(get_db),
-    _admin=Depends(require_role(Role.admin)),
+    admin: User = Depends(require_role(Role.admin)),
 ):
     """Only an existing admin can create staff/admin accounts."""
     if get_user_by_email(db, payload.email):
         raise HTTPException(status_code=400, detail="Email already registered")
-    if payload.role == Role.member:
-        raise HTTPException(status_code=400, detail="Use /auth/register for member accounts")
-    return create_user(db, payload)
+    if payload.role not in {Role.admin, Role.staff}:
+        raise HTTPException(status_code=400, detail="Only admin or staff accounts can be created here")
+    return create_user(db, payload, organization_id=admin.organization_id)
 
 
 @router.post("/staff/create-guest", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_tenant_account(
     payload: UserCreate,
     db: Session = Depends(get_db),
-    _staff=Depends(require_role(Role.admin, Role.staff)),
+    staff: User = Depends(require_role(Role.admin, Role.staff)),
 ):
     """Receptionist/front-desk workflow: staff or admin creates a tenant
     account directly on behalf of someone at the desk — a walk-in without
@@ -56,13 +63,13 @@ def create_tenant_account(
         raise HTTPException(status_code=400, detail="Email already registered")
     if payload.role != Role.member:
         raise HTTPException(status_code=400, detail="This endpoint only creates tenant accounts")
-    return create_user(db, payload)
+    return create_user(db, payload, organization_id=staff.organization_id)
 
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     user = get_user_by_email(db, payload.email)
-    if not user or not verify_password(payload.password, user.hashed_password):
+    if not user or not user.is_active or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password")
 
     access = create_token(user.email, user.role.value, "access")
@@ -94,11 +101,11 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
         data = decode_token(payload.refresh_token)
         if data.get("type") != "refresh":
             raise HTTPException(status_code=401, detail="Not a refresh token")
-    except JWTError:
+    except InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
 
     user = get_user_by_email(db, data["sub"])
-    if not user:
+    if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="User no longer exists")
 
     access = create_token(user.email, user.role.value, "access")

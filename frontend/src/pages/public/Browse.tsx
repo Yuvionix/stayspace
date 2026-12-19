@@ -16,12 +16,12 @@ export default function Browse() {
   const [wantsFood, setWantsFood] = useState(false);
   const [showRecs, setShowRecs] = useState(false);
 
-  const { data: allUnits } = useQuery({
+  const { data: allUnits, isLoading: loadingUnits, isError: unitsError, refetch: retryUnits } = useQuery({
     queryKey: ["browse-units"],
     queryFn: () => browseUnits(),
   });
 
-  const { data: recommended, refetch, isFetching } = useQuery({
+  const { data: recommended, refetch, isFetching, isError: recommendationsError } = useQuery({
     queryKey: ["recommend", budget, wantsAc, wantsBath, wantsFood],
     queryFn: () => recommendUnits({
       budget: Number(budget), wants_ac: wantsAc, wants_attached_bath: wantsBath, wants_food: wantsFood,
@@ -42,9 +42,9 @@ export default function Browse() {
     <div className="min-h-screen bg-paper">
       <header className="border-b border-ink/10 px-8 py-6 flex items-center justify-between">
         <p className="font-serif text-2xl">Yadav Stays</p>
-        <Link to="/login" className="text-sm border border-ink/20 px-4 py-2 hover:bg-sand transition-colors">
+        <div className="flex items-center gap-4"><Link to="/signup" className="text-sm text-forest-dark underline">Sign up</Link><Link to="/login" className="text-sm border border-ink/20 px-4 py-2 hover:bg-sand transition-colors">
           Sign in
-        </Link>
+        </Link></div>
       </header>
 
       <section className="px-8 py-14 max-w-content mx-auto">
@@ -122,8 +122,12 @@ export default function Browse() {
               )}
             </Link>
           ))}
-          {displayUnits.length === 0 && (
-            <p className="text-ink/50 text-sm">No units match right now — try a higher budget.</p>
+          {(showRecs ? recommendationsError : unitsError) ? (
+            <div role="alert" className="text-sm text-urgent">Unable to load units. Please try again. <button className="underline" onClick={() => showRecs ? refetch() : retryUnits()}>Retry</button></div>
+          ) : (showRecs ? isFetching : loadingUnits) ? (
+            <p role="status" className="text-ink/50 text-sm">Loading units…</p>
+          ) : displayUnits.length === 0 && (
+            <p className="text-ink/50 text-sm">{showRecs ? "No units match your preferences." : "No units are currently available."}</p>
           )}
         </div>
       </section>

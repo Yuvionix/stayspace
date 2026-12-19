@@ -1,9 +1,9 @@
 from datetime import date, datetime
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app.models.rent import InvoiceStatus, PaymentMethod
+from app.models.rent import InvoiceStatus, PaymentMethod, PaymentStatus
 
 
 class RentInvoiceOut(BaseModel):
@@ -34,10 +34,14 @@ class GenerateInvoicesRequest(BaseModel):
 
 class PaymentCreate(BaseModel):
     invoice_id: int
-    amount: float
+    amount: float = Field(gt=0, allow_inf_nan=False)
     method: PaymentMethod = PaymentMethod.cash
     reference: Optional[str] = None
     notes: Optional[str] = None
+
+
+class PaymentRejection(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class PaymentOut(BaseModel):
@@ -45,6 +49,7 @@ class PaymentOut(BaseModel):
     invoice_id: int
     amount: float
     method: PaymentMethod
+    status: PaymentStatus
     reference: Optional[str] = None
     notes: Optional[str] = None
     paid_at: datetime

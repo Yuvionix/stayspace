@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./components/layout/AppShell";
 import Login from "./pages/auth/Login";
+import Signup from "./pages/auth/Signup";
 import Browse from "./pages/public/Browse";
 import UnitDetail from "./pages/public/UnitDetail";
 import InvitationAccept from "./pages/public/InvitationAccept";
@@ -35,6 +36,8 @@ function RequireAuth({ children }: { children: JSX.Element }) {
 
 export default function App() {
   return (
+    <>
+    {import.meta.env.VITE_DEMO === "true" && <div role="status" className="bg-amber-100 text-amber-950 text-center text-sm px-4 py-2">Test environment — fictional data only. Do not enter real tenant, identity, or payment details.</div>}
     <Routes>
       {/* Public — discovery only, per the "keep property management
           separate from public discovery" principle. Leasing happens via
@@ -43,6 +46,7 @@ export default function App() {
       <Route path="/units/:id" element={<UnitDetail />} />
       <Route path="/invite/:token" element={<InvitationAccept />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
 
       <Route
         element={
@@ -79,5 +83,6 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }
