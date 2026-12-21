@@ -84,6 +84,23 @@ def test_property_listing_is_scoped_to_organization(client, admin_token):
     assert client.post(f"/rent/payments/{payment['id']}/verify", headers=headers_a).status_code == 403
     assert client.get(f"/rent/invoices/{invoice['id']}/receipt", headers=headers_a).status_code == 403
 
+    profile = client.put("/tenant-profile/me", json={"full_name": "Tenant B", "age": 25, "origin_city": "Pune", "purpose_of_stay": "Work"}, headers=tenant_headers)
+    assert profile.status_code == 200
+    complaint = client.post("/complaints", json={"text": "Water leak in the room", "lease_id": lease["id"]}, headers=tenant_headers)
+    assert complaint.status_code == 200
+    request = client.post("/maintenance", json={"lease_id": lease["id"], "title": "Water leak", "description": "A pipe is leaking"}, headers=tenant_headers)
+    assert request.status_code == 200
+    complaint_id = complaint.json()["id"]
+    request_id = request.json()["id"]
+    assert complaint_id in {item["id"] for item in client.get("/complaints", headers=headers_b).json()}
+    assert request_id in {item["id"] for item in client.get("/maintenance", headers=headers_b).json()}
+    assert client.get("/complaints", headers=headers_a).json() == []
+    assert client.get("/maintenance", headers=headers_a).json() == []
+    assert client.patch(f"/complaints/{complaint_id}/status", json={"status": "resolved"}, headers=headers_a).status_code == 404
+    assert client.patch(f"/maintenance/{request_id}", json={"status": "resolved"}, headers=headers_a).status_code == 404
+    assert client.post(f"/maintenance/{request_id}/advance", headers=headers_a).status_code == 404
+    assert client.post("/maintenance", json={"lease_id": lease["id"], "title": "Leak", "description": "Leaking pipe"}, headers=headers_a).status_code == 403
+
     orgs = client.get("/organizations", headers={"Authorization": f"Bearer {admin_token}"})
     assert orgs.status_code == 200
     assert org_b_id not in {org["id"] for org in orgs.json()}

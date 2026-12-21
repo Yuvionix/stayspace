@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_role
+from app.core.organization_scope import organization_lease_ids
 from app.db.database import get_db
 from app.models.complaint import Complaint, ComplaintStatus
 from app.models.lease import Lease, LeaseStatus
@@ -23,9 +24,14 @@ def create_complaint(payload: ComplaintCreate, db: Session = Depends(get_db), cu
     lease = None
     if payload.lease_id:
         lease = db.query(Lease).filter(Lease.id == payload.lease_id).first()
-        if not lease or (current_user.role == Role.member and lease.tenant_id != current_user.id):
+        if not lease:
             raise HTTPException(status_code=403, detail="This lease is not assigned to you")
-    elif current_user.role == Role.member:
+        if current_user.role in {Role.admin, Role.staff}:
+            if not organization_lease_ids(db, current_user).filter(Lease.id == lease.id).first():
+                raise HTTPException(status_code=403, detail="Lease is not in your organization")
+        elif lease.tenant_id != current_user.id:
+            raise HTTPException(status_code=403, detail="This lease is not assigned to you")
+    elif current_user.role in {Role.member, Role.tenant, Role.student}:
         lease = db.query(Lease).filter(
             Lease.tenant_id == current_user.id,
             Lease.status.in_([LeaseStatus.active, LeaseStatus.notice_given]),
@@ -50,7 +56,12 @@ def create_complaint(payload: ComplaintCreate, db: Session = Depends(get_db), cu
 @router.get("", response_model=list[ComplaintOut])
 def list_complaints(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     if current_user.role in {Role.admin, Role.staff}:
-        return db.query(Complaint).order_by(Complaint.urgency.desc(), Complaint.created_at.desc()).all()
+        if current_user.organization_id is None:
+            return []
+        return (db.query(Complaint).join(User, Complaint.member_id == User.id)
+                .filter((Complaint.lease_id.in_(organization_lease_ids(db, current_user))) |
+                        ((Complaint.lease_id.is_(None)) & (User.organization_id == current_user.organization_id)))
+                .order_by(Complaint.urgency.desc(), Complaint.created_at.desc()).all())
     return db.query(Complaint).filter(Complaint.member_id == current_user.id).all()
 
 
@@ -63,9 +74,13 @@ def update_status(
     complaint_id: int,
     payload: StatusUpdate,
     db: Session = Depends(get_db),
-    _staff: User = Depends(require_role(Role.admin, Role.staff)),
+    staff: User = Depends(require_role(Role.admin, Role.staff)),
 ):
-    complaint = db.query(Complaint).filter(Complaint.id == complaint_id).first()
+    complaint = (db.query(Complaint).join(User, Complaint.member_id == User.id)
+                 .filter(Complaint.id == complaint_id, staff.organization_id is not None,
+                         (Complaint.lease_id.in_(organization_lease_ids(db, staff))) |
+                         ((Complaint.lease_id.is_(None)) & (User.organization_id == staff.organization_id)))
+                 .first())
     if not complaint:
         raise HTTPException(status_code=404, detail="Complaint not found")
     complaint.status = payload.status
