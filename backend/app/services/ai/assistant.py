@@ -2,7 +2,7 @@
 Resident assistant — grounded, not generic.
 
 Answers are built from the resident's *own* data (their bills, their open
-complaints) plus a small static FAQ/bylaw lookup, instead of a free-floating
+complaints) plus a small static FAQ lookup, instead of a free-floating
 LLM call that could confidently invent a due date or a rule that doesn't
 exist. This keeps the assistant's answers checkable against the same
 database the rest of the app uses.
@@ -13,32 +13,28 @@ stretch goal in PLAN.md — but isn't required for the assistant to be useful.
 """
 from datetime import date
 
+# Property policies are not configured here. Avoid inventing terms for tenants.
 FAQ = {
-    "visitor parking": "Visitor vehicles may park in the designated visitor bays "
-                        "for up to 4 hours; the security desk logs entry and exit.",
-    "raise a complaint": "Use the Complaints page to submit a free-text complaint — "
-                          "it's automatically categorized and routed to the right staff.",
-    "maintenance due date": "Maintenance bills are generated monthly and due on the "
-                             "date shown on your bill; check My Bills for your current status.",
-    "pets": "Pets are allowed with society registration; please keep common areas clean.",
-    "extend my stay": "To extend a booking, message the front desk or raise a request — "
-                       "extensions are confirmed subject to the room's availability.",
-    "switch from daily to monthly": "You can switch a daily stay to monthly if you've been "
-                                     "there a few days already — ask the front desk to convert "
-                                     "your booking; the monthly rate applies from the day you switch.",
-    "security deposit": "A refundable security deposit equal to one month's rent is collected "
-                         "for monthly stays; it's returned within 7 days of checkout, minus any "
-                         "damages.",
-    "check-in time": "Standard check-in is from 12:00 PM and check-out is by 11:00 AM, "
-                      "for both daily and monthly stays.",
-    "what's nearby": "Ask the front desk for the nearby-amenities sheet — it lists the closest "
-                      "grocery store, pharmacy, ATM, and public transport for your specific room.",
+    "visitor parking": "Please contact the property office to confirm visitor parking rules.",
+    "raise a complaint": "Use Raise a Complaint in your account to submit a complaint.",
+    "pets": "Please contact the property office to confirm the pet policy for your property.",
+    "extend my stay": "Please contact the property office to discuss extending your stay.",
+    "switch from daily to monthly": "Please contact the property office to discuss changing your stay.",
+    "security deposit": "Please check your lease and contact the property office to confirm your deposit terms.",
+    "check-in time": "Please contact the property office to confirm your check-in and check-out times.",
+    "what's nearby": "Please contact the property office for information about nearby amenities.",
 }
+
 
 
 def answer(question: str, member_bills: list[dict], member_complaints: list[dict],
            member_bookings: list[dict] | None = None, member_maintenance: list[dict] | None = None) -> str:
     q = question.lower()
+
+    # Check specific topics before broad words such as "due" or "stay".
+    for key, response in FAQ.items():
+        if key in q:
+            return response
 
     if member_maintenance and "maintenance" in q:
         open_requests = [m for m in member_maintenance if m["status"] not in {"resolved", "closed"}]
@@ -70,11 +66,5 @@ def answer(question: str, member_bills: list[dict], member_complaints: list[dict
         lines = [f"- #{c['id']} ({c['category']}, {c['urgency']} urgency): {c['status']}" for c in open_complaints]
         return "Your open complaints:\n" + "\n".join(lines)
 
-    # Static FAQ fallback
-    for key, response in FAQ.items():
-        if key in q:
-            return response
-
-    return ("I can help with bill status, complaint status, visitor parking, "
-            "raising a complaint, and pet policy. Could you rephrase your question "
-            "around one of those?")
+    return ("I can help with bill status, complaint status, and finding where to raise a complaint. "
+            "For property rules or lease terms, please contact the property office.")
