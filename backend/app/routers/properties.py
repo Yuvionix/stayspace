@@ -51,12 +51,14 @@ def list_properties(db: Session = Depends(get_db), current_user: User = Depends(
 def archive_property(
     property_id: int,
     db: Session = Depends(get_db),
-    _owner: User = Depends(require_role(Role.admin)),
+    owner: User = Depends(require_role(Role.admin)),
 ):
     """Properties with financial history are archived, never deleted."""
     prop = db.query(Property).filter(Property.id == property_id).first()
     if not prop:
         raise HTTPException(status_code=404, detail="Property not found")
+    if owner.organization_id is None or prop.organization_id != owner.organization_id:
+        raise HTTPException(status_code=403, detail="This property is not in your organization")
     prop.status = PropertyStatus.archived
     db.commit()
     db.refresh(prop)

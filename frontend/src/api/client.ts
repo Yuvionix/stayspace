@@ -1,7 +1,8 @@
 import axios from "axios";
 
-// The UI is served separately from the API in production.
-const API_BASE_URL = "https://stayspace-lbtb.onrender.com";
+// Each deployment must explicitly choose its API; the relative path is safe
+// for local development and cannot accidentally send staging data to production.
+const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
 
 export const api = axios.create({ baseURL: API_BASE_URL });
 
@@ -406,6 +407,32 @@ export async function listInvoices() {
 export async function recordRentPayment(payload: { invoice_id: number; amount: number; method?: string; reference?: string }) {
   const { data } = await api.post("/rent/payments", payload);
   return data;
+}
+
+export interface PendingPayment {
+  id: number; invoice_id: number; amount: number; method: string;
+  status: string; reference: string | null; proof_filename: string | null;
+}
+
+export async function listPendingPayments() {
+  return (await api.get<PendingPayment[]>("/rent/payments")).data;
+}
+
+export async function listMyPendingPayments() {
+  return (await api.get<PendingPayment[]>("/rent/payments/mine")).data;
+}
+
+export async function verifyPayment(id: number) {
+  return (await api.post(`/rent/payments/${id}/verify`)).data;
+}
+
+export async function rejectPayment(id: number, reason: string) {
+  return (await api.post(`/rent/payments/${id}/reject`, { reason })).data;
+}
+
+export async function paymentProofUrl(id: number) {
+  const { data } = await api.get(`/rent/payments/${id}/proof`, { responseType: "blob" });
+  return URL.createObjectURL(data);
 }
 
 export async function uploadPaymentProof(paymentId: number, file: File) {

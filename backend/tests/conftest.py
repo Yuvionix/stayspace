@@ -25,7 +25,7 @@ def client():
 @pytest.fixture
 def admin_token(client):
     client.post("/auth/register", json={
-        "name": "Admin", "email": "admin@test.dev", "password": "adminpass", "role": "admin",
+        "name": "Admin", "email": "admin@test.dev", "password": "Adminpass1", "role": "admin",
     })
     # role is forced to "member" by the endpoint, so bootstrap an admin directly via DB
     from app.db.database import SessionLocal
@@ -36,16 +36,16 @@ def admin_token(client):
     db.commit()
     db.close()
 
-    resp = client.post("/auth/login", json={"email": "admin@test.dev", "password": "adminpass"})
+    resp = client.post("/auth/login", json={"email": "admin@test.dev", "password": "Adminpass1"})
     return resp.json()["access_token"]
 
 
 @pytest.fixture
 def member_token(client):
     client.post("/auth/register", json={
-        "name": "Member One", "email": "member@test.dev", "password": "memberpass",
+        "name": "Member One", "email": "member@test.dev", "password": "Memberpass1",
     })
-    resp = client.post("/auth/login", json={"email": "member@test.dev", "password": "memberpass"})
+    resp = client.post("/auth/login", json={"email": "member@test.dev", "password": "Memberpass1"})
     token = resp.json()["access_token"]
     client.put("/tenant-profile/me", json={
         "full_name": "Member One",

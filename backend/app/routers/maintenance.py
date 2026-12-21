@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_role, get_current_user
+from app.core.organization_scope import organization_lease_ids
 from app.db.database import get_db
 from app.models.lease import Lease
 from app.models.maintenance import MaintenanceRequest, MaintenanceStatus
@@ -29,11 +30,15 @@ def create_request(payload: MaintenanceCreate, db: Session = Depends(get_db), cu
     lease = db.query(Lease).filter(Lease.id == payload.lease_id).first()
     if not lease:
         raise HTTPException(status_code=404, detail="Lease not found")
-    if current_user.role not in {Role.admin, Role.staff} and lease.tenant_id != current_user.id:
+    if current_user.role in {Role.admin, Role.staff}:
+        if not organization_lease_ids(db, current_user).filter(Lease.id == lease.id).first():
+            raise HTTPException(status_code=403, detail="Lease is not in your organization")
+    elif lease.tenant_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not your lease")
 
     result = maintenance_classifier.classify(f"{payload.title}. {payload.description}")
     request = MaintenanceRequest(
+        organization_id=lease.organization_id,
         lease_id=payload.lease_id,
         tenant_id=lease.tenant_id,
         title=payload.title,
@@ -56,7 +61,7 @@ def list_requests(db: Session = Depends(get_db), current_user: User = Depends(ge
         # Emergency/urgent first, then by recency — an owner should never have
         # to scroll to find the fire before the loose doorknob.
         priority_order = {"emergency": 0, "urgent": 1, "high": 2, "normal": 3}
-        requests = db.query(MaintenanceRequest).order_by(MaintenanceRequest.created_at.desc()).all()
+        requests = db.query(MaintenanceRequest).filter(MaintenanceRequest.lease_id.in_(organization_lease_ids(db, current_user))).order_by(MaintenanceRequest.created_at.desc()).all()
         return sorted(requests, key=lambda r: priority_order.get(r.priority.value, 9))
     return db.query(MaintenanceRequest).filter(MaintenanceRequest.tenant_id == current_user.id).all()
 
@@ -66,9 +71,9 @@ def update_request(
     request_id: int,
     payload: MaintenanceUpdate,
     db: Session = Depends(get_db),
-    _owner: User = Depends(require_role(Role.admin, Role.staff)),
+    owner: User = Depends(require_role(Role.admin, Role.staff)),
 ):
-    request = db.query(MaintenanceRequest).filter(MaintenanceRequest.id == request_id).first()
+    request = db.query(MaintenanceRequest).filter(MaintenanceRequest.id == request_id, MaintenanceRequest.lease_id.in_(organization_lease_ids(db, owner))).first()
     if not request:
         raise HTTPException(status_code=404, detail="Maintenance request not found")
 
@@ -86,11 +91,11 @@ def update_request(
 def advance_status(
     request_id: int,
     db: Session = Depends(get_db),
-    _owner: User = Depends(require_role(Role.admin, Role.staff)),
+    owner: User = Depends(require_role(Role.admin, Role.staff)),
 ):
     """Convenience endpoint matching the state machine in the architecture
     doc: OPEN -> ASSIGNED -> IN_PROGRESS -> RESOLVED -> CLOSED."""
-    request = db.query(MaintenanceRequest).filter(MaintenanceRequest.id == request_id).first()
+    request = db.query(MaintenanceRequest).filter(MaintenanceRequest.id == request_id, MaintenanceRequest.lease_id.in_(organization_lease_ids(db, owner))).first()
     if not request:
         raise HTTPException(status_code=404, detail="Maintenance request not found")
     next_status = NEXT_STATUS.get(request.status)

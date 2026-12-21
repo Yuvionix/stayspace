@@ -10,8 +10,8 @@ def _setup_unit(client, admin_token):
 
 
 def _make_tenant(client, email="tenant1@test.dev"):
-    client.post("/auth/register", json={"name": "Tenant", "email": email, "password": "pass1234"})
-    login = client.post("/auth/login", json={"email": email, "password": "pass1234"})
+    client.post("/auth/register", json={"name": "Tenant", "email": email, "password": "Pass1234"})
+    login = client.post("/auth/login", json={"email": email, "password": "Pass1234"})
     user = client.get("/users/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"}).json()
     return user, login.json()["access_token"]
 
@@ -154,14 +154,36 @@ def test_payment_updates_invoice_status(client, admin_token):
     client.patch(f"/leases/{lease['id']}/status", json={"status": "active"}, headers={"Authorization": f"Bearer {admin_token}"})
     invoice = client.post("/rent/invoices/generate", json={"period": "2026-10"}, headers={"Authorization": f"Bearer {admin_token}"}).json()[0]
 
-    partial = client.post("/rent/payments", json={"invoice_id": invoice["id"], "amount": 4000},
+    invalid = client.post("/rent/payments", json={"invoice_id": invoice["id"], "amount": 0},
+                          headers={"Authorization": f"Bearer {tenant_token}"})
+    assert invalid.status_code == 422
+    partial = client.post("/rent/payments", json={"invoice_id": invoice["id"], "amount": 6000},
                            headers={"Authorization": f"Bearer {tenant_token}"})
     assert partial.status_code == 200
+    assert partial.json()["status"] == "pending"
+    assert client.get("/rent/payments/mine", headers={"Authorization": f"Bearer {tenant_token}"}).json()[0]["id"] == partial.json()["id"]
+    assert client.get(f"/rent/invoices/{invoice['id']}/receipt", headers={"Authorization": f"Bearer {tenant_token}"}).json()["payments"] == []
+    assert client.get("/rent/invoices", headers={"Authorization": f"Bearer {tenant_token}"}).json()[0]["amount_paid"] == 0
+    assert client.post("/rent/payments", json={"invoice_id": invoice["id"], "amount": 1000}, headers={"Authorization": f"Bearer {tenant_token}"}).status_code == 409
+    assert client.post(f"/rent/payments/{partial.json()['id']}/verify", headers={"Authorization": f"Bearer {tenant_token}"}).status_code == 403
+    assert client.post(f"/rent/payments/{partial.json()['id']}/reject", json={"reason": "Not found in records"}, headers={"Authorization": f"Bearer {tenant_token}"}).status_code == 403
+    rejected = client.post(f"/rent/payments/{partial.json()['id']}/reject", json={"reason": "Not found in records"}, headers={"Authorization": f"Bearer {admin_token}"})
+    assert rejected.status_code == 200 and rejected.json()["status"] == "failed"
+    assert client.get("/rent/invoices", headers={"Authorization": f"Bearer {tenant_token}"}).json()[0]["amount_paid"] == 0
+    partial = client.post("/rent/payments", json={"invoice_id": invoice["id"], "amount": 6000}, headers={"Authorization": f"Bearer {tenant_token}"})
+    assert partial.status_code == 200
+    assert len(client.get("/rent/payments", headers={"Authorization": f"Bearer {admin_token}"}).json()) == 1
+    assert client.post(f"/rent/payments/{partial.json()['id']}/verify", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 200
+    assert client.get("/rent/payments/mine", headers={"Authorization": f"Bearer {tenant_token}"}).json() == []
+    assert client.post(f"/rent/payments/{partial.json()['id']}/verify", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 409
     mid_invoice = client.get("/rent/invoices", headers={"Authorization": f"Bearer {tenant_token}"}).json()[0]
     assert mid_invoice["status"] == "partially_paid"
+    assert mid_invoice["amount_paid"] == 6000
 
-    client.post("/rent/payments", json={"invoice_id": invoice["id"], "amount": 6000},
-                headers={"Authorization": f"Bearer {tenant_token}"})
+    final = client.post("/rent/payments", json={"invoice_id": invoice["id"], "amount": 4000},
+                        headers={"Authorization": f"Bearer {tenant_token}"})
+    assert final.status_code == 200
+    assert client.post(f"/rent/payments/{final.json()['id']}/verify", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 200
     final_invoice = client.get("/rent/invoices", headers={"Authorization": f"Bearer {tenant_token}"}).json()[0]
     assert final_invoice["status"] == "paid"
 
@@ -178,6 +200,9 @@ def test_renter_can_upload_payment_proof(client, admin_token):
     proof = client.post(f"/rent/payments/{payment['id']}/proof", files={"file": ("receipt.pdf", b"%PDF proof", "application/pdf")}, headers={"Authorization": f"Bearer {tenant_token}"})
     assert proof.status_code == 200
     assert proof.json()["proof_filename"] == "receipt.pdf"
+    assert client.post(f"/rent/payments/{payment['id']}/proof", files={"file": ("again.pdf", b"%PDF proof", "application/pdf")}, headers={"Authorization": f"Bearer {tenant_token}"}).status_code == 409
+    assert client.get(f"/rent/payments/{payment['id']}/proof", headers={"Authorization": f"Bearer {tenant_token}"}).status_code == 403
+    assert client.get(f"/rent/payments/{payment['id']}/proof", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 200
 
 
 def test_tenant_cannot_pay_someone_elses_invoice(client, admin_token):

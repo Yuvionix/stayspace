@@ -1,12 +1,13 @@
 import { FormEvent, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { login } from "../../api/client";
 
 export default function Login() {
-  const [email, setEmail] = useState("admin@societyos.dev");
-  const [password, setPassword] = useState("admin123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const location = useLocation();
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -24,6 +25,7 @@ export default function Login() {
       <div className="w-full max-w-sm">
         <Link to="/" className="font-serif text-3xl mb-1 block">Yadav Stays</Link>
         <p className="text-ink/60 mb-8">Sign in to manage your rental or your properties</p>
+        {location.state?.registered && <p role="status" className="text-forest-dark text-sm mb-4">Account created. Please sign in.</p>}
 
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <label className="text-sm">
@@ -61,12 +63,7 @@ export default function Login() {
           — no account needed to look around. Leasing happens through an invitation from the office.
         </p>
 
-        <div className="hairline mt-8 pt-4 text-xs text-ink/50 leading-relaxed">
-          Demo accounts (from the seed script):<br />
-          admin@societyos.dev / admin123 (Yadav — owner)<br />
-          staff@societyos.dev / staff123 (manager / receptionist)<br />
-          a seeded tenant / member123 (see backend seed output)
-        </div>
+        <p className="mt-6 text-sm">New here? <Link to="/signup" className="text-forest-dark underline">Create an account</Link></p>
       </div>
     </div>
   );

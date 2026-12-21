@@ -15,6 +15,22 @@ from app.services.ai import pricing, recommender
 router = APIRouter(prefix="/units", tags=["units"])
 
 
+def _require_floor_access(db: Session, floor_id: int, user: User) -> None:
+    prop = db.query(Property).join(Building).join(Floor).filter(Floor.id == floor_id).first()
+    if prop is None:
+        raise HTTPException(status_code=404, detail="Floor not found")
+    if user.role != Role.super_admin and (user.organization_id is None or prop.organization_id != user.organization_id):
+        raise HTTPException(status_code=403, detail="This unit is not in your organization")
+
+
+def _managed_unit(db: Session, unit_id: int, user: User) -> Unit:
+    unit = db.query(Unit).filter(Unit.id == unit_id).first()
+    if unit is None:
+        raise HTTPException(status_code=404, detail="Unit not found")
+    _require_floor_access(db, unit.floor_id, user)
+    return unit
+
+
 @router.get("", response_model=list[UnitOut])
 def browse_units(
     max_price: float | None = Query(None),
@@ -78,8 +94,9 @@ def get_unit(unit_id: int, db: Session = Depends(get_db)):
 def create_unit(
     payload: UnitCreate,
     db: Session = Depends(get_db),
-    _owner: User = Depends(require_role(Role.admin, Role.staff)),
+    owner: User = Depends(require_role(Role.admin, Role.staff)),
 ):
+    _require_floor_access(db, payload.floor_id, owner)
     unit = Unit(**payload.model_dump())
     db.add(unit)
     db.commit()
@@ -92,11 +109,9 @@ def update_unit(
     unit_id: int,
     payload: UnitUpdate,
     db: Session = Depends(get_db),
-    _owner: User = Depends(require_role(Role.admin, Role.staff)),
+    owner: User = Depends(require_role(Role.admin, Role.staff)),
 ):
-    unit = db.query(Unit).filter(Unit.id == unit_id).first()
-    if not unit:
-        raise HTTPException(status_code=404, detail="Unit not found")
+    unit = _managed_unit(db, unit_id, owner)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(unit, field, value)
     db.commit()
@@ -123,11 +138,9 @@ def _recent_occupancy_rate(db: Session, unit_id: int, window_days: int = 90) -> 
 def pricing_suggestion(
     unit_id: int,
     db: Session = Depends(get_db),
-    _owner: User = Depends(require_role(Role.admin, Role.staff)),
+    owner: User = Depends(require_role(Role.admin, Role.staff)),
 ):
-    unit = db.query(Unit).filter(Unit.id == unit_id).first()
-    if not unit:
-        raise HTTPException(status_code=404, detail="Unit not found")
+    unit = _managed_unit(db, unit_id, owner)
     occupancy = _recent_occupancy_rate(db, unit_id)
     result = {"monthly": pricing.suggest_monthly_rate(unit.monthly_rent, occupancy)}
     if unit.daily_rate:
@@ -139,10 +152,9 @@ def pricing_suggestion(
 def add_bed(
     payload: BedCreate,
     db: Session = Depends(get_db),
-    _owner: User = Depends(require_role(Role.admin, Role.staff)),
+    owner: User = Depends(require_role(Role.admin, Role.staff)),
 ):
-    if not db.query(Unit).filter(Unit.id == payload.unit_id).first():
-        raise HTTPException(status_code=404, detail="Unit not found")
+    _managed_unit(db, payload.unit_id, owner)
     bed = Bed(**payload.model_dump())
     db.add(bed)
     db.commit()
@@ -151,5 +163,9 @@ def add_bed(
 
 
 @router.get("/{unit_id}/beds", response_model=list[BedOut])
-def list_beds(unit_id: int, db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
+def list_beds(unit_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if user.role in {Role.admin, Role.staff, Role.owner, Role.super_admin}:
+        _managed_unit(db, unit_id, user)
+    elif not db.query(Lease).filter(Lease.unit_id == unit_id, Lease.tenant_id == user.id).first():
+        raise HTTPException(status_code=403, detail="This unit is not assigned to you")
     return db.query(Bed).filter(Bed.unit_id == unit_id).all()

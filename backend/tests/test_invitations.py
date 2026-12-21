@@ -20,7 +20,7 @@ def test_full_invitation_flow(client, admin_token):
     assert public_view.status_code == 200
     assert public_view.json()["status"] == "pending"
 
-    accept = client.post(f"/invitations/{token}/accept", json={"password": "newpass1234"})
+    accept = client.post(f"/invitations/{token}/accept", json={"password": "newPass1234"})
     assert accept.status_code == 200
     assert accept.json()["user"]["role"] == "member"
     assert accept.json()["user"]["email"] == "newtenant@test.dev"
@@ -32,8 +32,8 @@ def test_cannot_accept_invitation_twice(client, admin_token):
         "name": "Tenant2", "email": "tenant2@test.dev", "unit_id": unit["id"],
     }, headers={"Authorization": f"Bearer {admin_token}"}).json()
 
-    client.post(f"/invitations/{invite['token']}/accept", json={"password": "pass1234"})
-    second = client.post(f"/invitations/{invite['token']}/accept", json={"password": "pass1234"})
+    client.post(f"/invitations/{invite['token']}/accept", json={"password": "Pass1234"})
+    second = client.post(f"/invitations/{invite['token']}/accept", json={"password": "Pass1234"})
     assert second.status_code == 400
 
 

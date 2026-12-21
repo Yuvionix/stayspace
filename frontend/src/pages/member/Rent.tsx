@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listInvoices, recordRentPayment, uploadPaymentProof, getReceipt } from "../../api/client";
+import { listInvoices, recordRentPayment, uploadPaymentProof, getReceipt, listMyPendingPayments } from "../../api/client";
 
 const STATUS_COLOR: Record<string, string> = {
   upcoming: "text-ink/50",
@@ -14,6 +14,7 @@ const STATUS_COLOR: Record<string, string> = {
 export default function Rent() {
   const queryClient = useQueryClient();
   const { data: invoices } = useQuery({ queryKey: ["my-invoices"], queryFn: listInvoices });
+  const { data: pendingPayments } = useQuery({ queryKey: ["my-pending-payments"], queryFn: listMyPendingPayments });
   const [payingId, setPayingId] = useState<number | null>(null);
   const [receipt, setReceipt] = useState<any>(null);
   const [proofFiles, setProofFiles] = useState<Record<number, File | null>>({});
@@ -22,17 +23,38 @@ export default function Rent() {
   async function onPay(invoiceId: number, amountDue: number) {
     setPayingId(invoiceId);
     try {
-      const payment = await recordRentPayment({ invoice_id: invoiceId, amount: amountDue, method: "upi", reference: `SELF-${Date.now()}` });
+      const payment = await recordRentPayment({ invoice_id: invoiceId, amount: amountDue, method: "upi" });
       const proof = proofFiles[invoiceId];
+      await queryClient.invalidateQueries({ queryKey: ["my-pending-payments"] });
       if (proof) {
-        await uploadPaymentProof(payment.id, proof);
-        setProofFiles((current) => ({ ...current, [invoiceId]: null }));
+        try {
+          await uploadPaymentProof(payment.id, proof);
+          setProofFiles((current) => ({ ...current, [invoiceId]: null }));
+          await queryClient.invalidateQueries({ queryKey: ["my-pending-payments"] });
+        } catch {
+          setMessage("Payment reported, but proof upload failed. You can retry the upload below.");
+          return;
+        }
       }
-      setMessage(proof ? "Payment recorded and proof uploaded." : "Payment recorded. Upload proof whenever available.");
+      setMessage(proof ? "Payment reported and proof uploaded. Awaiting verification." : "Payment reported and awaiting verification.");
       queryClient.invalidateQueries({ queryKey: ["my-invoices"] });
+    } catch {
+      setMessage("Could not report payment. Check your connection or whether a payment is already pending.");
+      await queryClient.invalidateQueries({ queryKey: ["my-pending-payments"] });
     } finally {
       setPayingId(null);
     }
+  }
+
+  async function onUploadPending(paymentId: number, invoiceId: number) {
+    const proof = proofFiles[invoiceId];
+    if (!proof) { setMessage("Choose a proof file first."); return; }
+    try {
+      await uploadPaymentProof(paymentId, proof);
+      setProofFiles(current => ({ ...current, [invoiceId]: null }));
+      await queryClient.invalidateQueries({ queryKey: ["my-pending-payments"] });
+      setMessage("Proof uploaded. Your payment is awaiting verification.");
+    } catch { setMessage("Could not upload proof. Please try again."); }
   }
 
   async function onViewReceipt(invoiceId: number) {
@@ -61,14 +83,15 @@ export default function Rent() {
               <td className="py-2 number">₹{inv.amount.toLocaleString("en-IN")}</td>
               <td className={`py-2 capitalize ${STATUS_COLOR[inv.status]}`}>{inv.status.replace("_", " ")}</td>
               <td className="py-2 flex gap-2">
-                {inv.status !== "paid" && inv.status !== "waived" && <label className="text-xs border border-ink/20 px-3 py-1 cursor-pointer">Proof<input type="file" accept="image/jpeg,image/png,application/pdf" className="hidden" onChange={(e) => setProofFiles((current) => ({ ...current, [inv.id]: e.target.files?.[0] ?? null }))} /></label>}
-                {inv.status !== "paid" && inv.status !== "waived" && (
+                {inv.status !== "paid" && inv.status !== "waived" && !pendingPayments?.some(p => p.invoice_id === inv.id && p.proof_filename) && <label className="text-xs border border-ink/20 px-3 py-1 cursor-pointer">Choose proof<input type="file" accept="image/jpeg,image/png,application/pdf" className="hidden" onChange={(e) => setProofFiles((current) => ({ ...current, [inv.id]: e.target.files?.[0] ?? null }))} /></label>}
+                {pendingPayments?.filter(p => p.invoice_id === inv.id).map(p => <span key={p.id} className="text-xs">Awaiting verification {p.proof_filename ? "· proof uploaded" : <button className="underline" onClick={() => onUploadPending(p.id, inv.id)}>Upload selected proof</button>}</span>)}
+                {inv.status !== "paid" && inv.status !== "waived" && !pendingPayments?.some(p => p.invoice_id === inv.id) && (
                   <button
                     onClick={() => onPay(inv.id, inv.amount_due)}
                     disabled={payingId === inv.id}
                     className="text-xs bg-forest text-paper px-3 py-1 hover:bg-forest-dark transition-colors disabled:opacity-50"
                   >
-                    {payingId === inv.id ? "..." : "Pay now"}
+                    {payingId === inv.id ? "..." : "Report payment"}
                   </button>
                 )}
                 <button onClick={() => onViewReceipt(inv.id)} className="text-xs border border-ink/20 px-3 py-1 hover:bg-sand transition-colors">

@@ -32,6 +32,14 @@ def test_member_cannot_update_complaint_status(client, member_token):
 
 
 def test_admin_can_update_complaint_status(client, admin_token, member_token):
+    from app.db.database import SessionLocal
+    from app.models.user import User
+
+    org = client.post("/organizations", json={"name": "Test Org", "slug": "test-org"},
+                      headers={"Authorization": f"Bearer {admin_token}"}).json()
+    with SessionLocal() as db:
+        db.query(User).filter(User.email == "member@test.dev").first().organization_id = org["id"]
+        db.commit()
     created = client.post("/complaints", json={"text": "test issue"},
                            headers={"Authorization": f"Bearer {member_token}"})
     complaint_id = created.json()["id"]

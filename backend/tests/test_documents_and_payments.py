@@ -4,7 +4,7 @@ import io
 def test_staff_can_create_tenant_account(client, admin_token):
     resp = client.post(
         "/auth/staff/create-guest",
-        json={"name": "Walk-in Tenant", "email": "walkin@test.dev", "password": "pass1234", "role": "member"},
+        json={"name": "Walk-in Tenant", "email": "walkin@test.dev", "password": "Pass1234", "role": "member"},
         headers={"Authorization": f"Bearer {admin_token}"},
     )
     assert resp.status_code == 201
@@ -14,7 +14,7 @@ def test_staff_can_create_tenant_account(client, admin_token):
 def test_staff_create_guest_rejects_non_tenant_role(client, admin_token):
     resp = client.post(
         "/auth/staff/create-guest",
-        json={"name": "Sneaky", "email": "sneaky2@test.dev", "password": "pass1234", "role": "staff"},
+        json={"name": "Sneaky", "email": "sneaky2@test.dev", "password": "Pass1234", "role": "staff"},
         headers={"Authorization": f"Bearer {admin_token}"},
     )
     assert resp.status_code == 400
@@ -23,7 +23,7 @@ def test_staff_create_guest_rejects_non_tenant_role(client, admin_token):
 def test_member_cannot_create_tenant_accounts(client, member_token):
     resp = client.post(
         "/auth/staff/create-guest",
-        json={"name": "X", "email": "x2@test.dev", "password": "pass1234", "role": "member"},
+        json={"name": "X", "email": "x2@test.dev", "password": "Pass1234", "role": "member"},
         headers={"Authorization": f"Bearer {member_token}"},
     )
     assert resp.status_code == 403
@@ -94,8 +94,8 @@ def test_member_cannot_see_others_document_file(client, admin_token, member_toke
     )
     doc_id = created.json()["id"]
 
-    client.post("/auth/register", json={"name": "Other", "email": "other2@test.dev", "password": "pass1234"})
-    other_login = client.post("/auth/login", json={"email": "other2@test.dev", "password": "pass1234"})
+    client.post("/auth/register", json={"name": "Other", "email": "other2@test.dev", "password": "Pass1234"})
+    other_login = client.post("/auth/login", json={"email": "other2@test.dev", "password": "Pass1234"})
     other_token = other_login.json()["access_token"]
 
     resp = client.get(f"/documents/{doc_id}/file", headers={"Authorization": f"Bearer {other_token}"})
